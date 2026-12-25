@@ -2,21 +2,24 @@
 # * | File        : Pico_ePaper_Handwriting.py
 # * | Target      : Raspberry Pi Pico / Pico 2 W + Waveshare 2.9" CapTouch e-Paper
 # * | Orientation : Landscape (296 x 128)
+# * | Engine      : Method 2 — Full-Screen Per-Pixel Pipeline (Dual-RAM 0x24/0x26)
 # * | Controls    :
 # * |   KEY0 (GP2)  -> Clear screen (Full refresh with tunable phases & cycles)
-# * |   KEY1 (GP3)  -> Normal Handwriting Mode (Fast draw + tunable auto-darken)
-# * |   KEY2 (GP15) -> Per-Pixel Trail Mode (Interpolated pixel fade + deep erase)
+# * |   KEY1 (GP3)  -> Normal Handwriting Mode (25 FPS pipeline + exact pulse cap)
+# * |   KEY2 (GP15) -> Per-Pixel Trail Mode (Simultaneous draw & 3-phase local erase)
 # *****************************************************************************
 
 from machine import Pin, SPI, I2C
 from array import array
 import framebuf
+import gc
 import utime
 
 # =============================================================================
-# ★★★ 驅動與手寫參數集中調校區（所有時間、幀數、次數皆在此統一修改）★★★
+# ★★★ 驅動與手寫參數集中調校區（所有時間、幀數、次數上限皆在此統一修改）★★★
 # 備註：SSD1680 在預設幀率 LUT_FRAME_RATE = 2 下，每 1 幀 (frame) ≈ 24 ms
-#       實際單幀耗時 ≈ (總幀數 × 24 ms) + 15 ms 固定開銷
+#       流水線每 1 拍 (tick) ≈ (PIPE_TICK_FRAMES × 24 ms) + ~18 ms 固定與雙 RAM SPI 開銷
+#       → PIPE_TICK_FRAMES = 1 時，每拍約 40~45 ms（~22~25 FPS）！
 # =============================================================================
 
 # --- [1] 基本畫布、筆刷、觸控與匯流排參數 ---
@@ -42,40 +45,25 @@ CLEAR_FLASH_CYCLES        = 2           # (全黑→全白) 震盪清洗次數 (
 CLEAR_FINAL_SETTLE_FRAMES = 10          # 階段 C：最終定型時間 (幀數，把文字定黑/背景定白)
 CLEAR_PASS_COUNT          = 1           # 按一次 KEY0 重複執行幾次完整清除 (次)
 
-# --- [3] KEY1 手寫筆跡出現與加深驅動參數 ---
-# 3-1 筆跡出現（手寫進行中每次局部刷新）
-DRAW_PHASE_A_FRAMES       = 2           # 階段 A：僅驅動新筆跡 (W->B) 的時間 (幀數)
-DRAW_PHASE_B_FRAMES       = 2           # 階段 B：同時驅動新筆跡 + 舊筆跡補黑 + 白底補白 (幀數)
-                                        #   → 新筆跡每次吃 (A + B) = 4 幀 (~110 ms)
-                                        #   → 舊筆跡在後續每幀順便吃 B = 2 幀補黑
-DRAW_REPEAT_CYCLES        = 1           # 單次手寫驅動 (A+B) 重複次數 (次，1 = 不重複)
-DRAW_INFLIGHT_DARKEN      = True        # True=邊寫邊對舊筆跡 (L0) 補黑；False=不邊寫邊補
-DRAW_INFLIGHT_WHITE       = True        # True=邊寫邊對白底 (L3) 補白；False=不驅動白底
+# --- [3] 方法 2 逐像素流水線核心參數（KEY1 手寫出現 & 次數上限）---
+PIPE_TICK_FRAMES          = 1           # 流水線每 1 拍打幾幀 (1 ≈ 42 ms/拍 ≈ 24 FPS；2 ≈ 66 ms/拍)
+PIPE_DRAW_MAX_STEPS       = 6           # 每個黑筆跡像素「精準刷新次數上限」(1~63 拍)
+                                        #   → 剛畫下 1~2 拍 (45~90 ms) 就浮出，接著自動補強到滿 6 拍
+                                        #   → 滿 6 拍立刻鎖定 0 V 停火，絕不過曝變粗！
+                                        #   → 抬筆後最後一筆也會自動跑滿 6 拍再停，不會偏淡！
+PIPE_IDLE_WHITE_PULSE     = False       # False=白底 L3 全程 0 V（零閃爍）；True=每拍補微弱白
 
-# 3-2 停筆自動收尾補黑（抬筆後補深最後一筆）
-DARKEN_ENABLE             = True        # 是否啟用停筆自動補黑
-DARKEN_DELAY_MS           = 60          # 抬筆後等待多久觸發補黑 (ms)
-DARKEN_BLACK_FRAMES       = 4           # 單次補黑驅動總時間 (幀數，4 ≈ 110 ms)
-DARKEN_WHITE_HOLD_FRAMES  = 1           # 補黑同時給白底的補白時間 (幀數，0 ~ DARKEN_BLACK_FRAMES)
-DARKEN_PASS_COUNT         = 1           # 停筆後連續執行補黑次數 (次)
+# --- [4] KEY2 TRAIL 拖曳模式與逐像素局部清除參數（與手寫並行同一條流水線！）---
+TRAIL_TTL_MS              = 2000        # 筆跡存活時間，超過即逐像素進入清除流水線 (ms)
+TRAIL_CAP                 = 16384       # 逐像素時間戳環狀佇列容量 (須為 2 的次方，16384 約 112 KB)
+                                        #   註：像素狀態表 pix_state (37 KB) 與交叉計數表 trail_ref (37 KB)
+                                        #   皆已涵蓋 100% 整張畫面 (296x128 = 37,888 像素)，永不會爆！
 
-# --- [4] KEY2 TRAIL 拖曳模式與局部清除驅動參數 ---
-TRAIL_TTL_MS              = 2000        # 筆跡存活時間，超過即逐像素消失 (ms)
-TRAIL_CAP                 = 8192        # 逐像素環狀暫存容量 (須為 2 的次方，8192 約 56 KB)
-
-# 4-1 局部去殘影擦除（僅針對正在消失的 L1 黑→白 像素，白底 L3 不閃）
-ERASE_PRE_WHITE_FRAMES    = 1           # 階段 A：預洗白時間 (幀數)
-ERASE_SHAKE_BLACK_FRAMES  = 2           # 階段 B：反向拉黑搖鬆粒子時間 (幀數，0 = 不反向)
-ERASE_SHAKE_CYCLES        = 1           # (預洗白→拉黑搖鬆) 重複次數 (次，對應 SR_AB = 次數 - 1)
-ERASE_FINAL_WHITE_FRAMES  = 6           # 階段 C：強白主清除時間 (幀數)
-ERASE_POLISH_TAIL_FRAMES  = 1           # 尾段 (Group 1) 額外補白與補黑時間 (幀數，0 = 關閉)
-ERASE_PASS_COUNT          = 1           # 每次觸發擦除執行幾次 ERASE 波形 (次)
-
-# 4-2 擦除後自動白底拋光（對 L3 白→白 補白，徹底消殘影、不閃屏）
-POLISH_ENABLE             = True        # 是否在擦除 / 切換模式結束後自動補白收尾
-POLISH_WHITE_FRAMES       = 5           # 主補白時間 (幀數)
-POLISH_TAIL_FRAMES        = 1           # 尾段補白時間 (幀數，5 + 1 = 6 幀 ≈ 160 ms)
-POLISH_PASS_COUNT         = 1           # 自動補白連續執行次數 (次)
+# 單一過期像素的 3 階段局部去殘影清除拍數（每拍長度 = PIPE_TICK_FRAMES 幀）
+PIPE_ERASE_PRE_WHITE      = 1           # 清除階段 1：預洗白拍數 (0~31 拍)
+PIPE_ERASE_SHAKE_BLACK    = 2           # 清除階段 2：反向拉黑搖鬆粒子拍數 (0~31 拍，0=不搖鬆)
+PIPE_ERASE_FINAL_WHITE    = 12          # 清除階段 3：強白徹底清除拍數 (1~63 拍，滿了自動鎖定 0 V)
+                                        #   → 只有過期像素執行 1W→2B→12W，周圍白底與其他筆跡 0 V 不閃！
 
 # --- [5] SSD1680 自訂 LUT 類比驅動電壓（對應 0x3F, 0x03, 0x04, 0x2C）---
 EPD_V_EOPT                = 0x22
@@ -86,10 +74,11 @@ EPD_V_VSL                 = 0x32
 EPD_V_VCOM                = 0x36
 
 # =============================================================================
-# 固定硬體常數與腳位定義 (Waveshare Pico-CapTouch-ePaper-2.9)
+# 固定硬體常數、腳位與逐像素狀態編碼
 # =============================================================================
 EPD_PHYS_WIDTH    = 128
 EPD_PHYS_HEIGHT   = 296
+TOTAL_PIXELS      = LANDSCAPE_WIDTH * LANDSCAPE_HEIGHT  # 37,888 pixels (100% of screen)
 TRAIL_MASK        = TRAIL_CAP - 1
 
 COLOR_BLACK       = 0
@@ -111,12 +100,27 @@ KEY0_PIN          = 2       # Clear
 KEY1_PIN          = 3       # Normal Draw Mode
 KEY2_PIN          = 15      # Trail Mode
 
-# Display option bytes for command 0x37 (enables Ping-Pong partial refresh)
-PARTIAL_OPT_37 = bytes([0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00])
+# Display option bytes for command 0x37:
+# Byte 5 = 0x00 disables hardware Ping-Pong so 0x26 is ALWAYS Old RAM and
+# 0x24 is ALWAYS New RAM across every single pipeline tick!
+PIPELINE_OPT_37 = bytes([0x00] * 10)
+
+# Per-pixel 1-byte state machine encoding in pix_state[y_phys * 128 + x_phys]:
+#   0          : ST_IDLE_WHITE      -> (Old=1, New=1) = L3 (0 V Hold)
+#   1 .. 63    : ST_ERASE_FIN_W     -> (Old=0, New=1) = L1 (White), counts down to 0
+#   65 .. 95   : ST_ERASE_PRE_W     -> (Old=0, New=1) = L1 (White), counts down to 64 -> SHAKE_B / FIN_W
+#   97 .. 127  : ST_ERASE_SHAKE_B   -> (Old=1, New=0) = L2 (Black), counts down to 96 -> FIN_W
+#   128        : ST_IDLE_BLACK      -> (Old=0, New=0) = L0 (0 V Hold)
+#   129 .. 191 : ST_DRAW            -> (Old=1, New=0) = L2 (Black), counts down to 128
+ST_IDLE_WHITE      = 0
+ST_ERASE_PRE_BASE  = 64
+ST_ERASE_SHK_BASE  = 96
+ST_IDLE_BLACK      = 128
+ST_DRAW_BASE       = 128
 
 
 # =============================================================================
-# SSD1680 LUT 動態建構器（依上方可調參數自動產生 153-byte 波形表）
+# SSD1680 LUT 動態建構器
 # =============================================================================
 _V_HOLD  = 0  # 00: 0 V (不驅動)
 _V_BLACK = 1  # 01: VSH1 (拉黑)
@@ -124,28 +128,24 @@ _V_WHITE = 2  # 10: VSL  (拉白)
 
 
 def _pack_phases(pa=0, pb=0, pc=0, pd=0):
-    """Pack 4 x 2-bit phase voltages into one SSD1680 VS byte."""
     return ((pa & 3) << 6) | ((pb & 3) << 4) | ((pc & 3) << 2) | (pd & 3)
 
 
 def _build_lut(groups, frame_rate=None):
     """
     Build a 153-byte SSD1680 LUT for command 0x32.
-    Each group tuple:
-      (l0, l1, l2, l3, tp_a, tp_b, sr_ab, tp_c, tp_d, sr_cd, rp)
-    SSD1680 timing 7-byte layout per group:
-      [TP_A, TP_B, SR_AB, TP_C, TP_D, SR_CD, RP]
+    Group tuple: (l0, l1, l2, l3, tp_a, tp_b, sr_ab, tp_c, tp_d, sr_cd, rp)
+    Timing bytes per group: [TP_A, TP_B, SR_AB, TP_C, TP_D, SR_CD, RP]
     """
     if frame_rate is None:
         frame_rate = LUT_FRAME_RATE
     lut = bytearray(153)
     for g_idx, g in enumerate(groups):
         l0, l1, l2, l3, tp_a, tp_b, sr_ab, tp_c, tp_d, sr_cd, rp = g
-        lut[0  + g_idx] = l0 & 0xFF   # L0: Black -> Black
-        lut[12 + g_idx] = l1 & 0xFF   # L1: Black -> White
-        lut[24 + g_idx] = l2 & 0xFF   # L2: White -> Black
-        lut[36 + g_idx] = l3 & 0xFF   # L3: White -> White
-        # L4 (VCOM, offset 48..59) stays 0x00
+        lut[0  + g_idx] = l0 & 0xFF
+        lut[12 + g_idx] = l1 & 0xFF
+        lut[24 + g_idx] = l2 & 0xFF
+        lut[36 + g_idx] = l3 & 0xFF
         t_off = 60 + g_idx * 7
         lut[t_off + 0] = tp_a & 0xFF
         lut[t_off + 1] = tp_b & 0xFF
@@ -163,7 +163,7 @@ def _build_lut(groups, frame_rate=None):
 
 
 def build_all_luts():
-    """Generate all 5 waveform LUTs from the centralized tunable config above."""
+    """Build both the custom KEY0 clear LUT and the 1-tick per-pixel pipeline LUT."""
     # 1) WF_CLEAR_CUSTOM: Full-screen flash clear (Black <-> White cycles -> Settle)
     clear_cycles = max(1, CLEAR_FLASH_CYCLES)
     wf_clear = _build_lut([
@@ -174,99 +174,59 @@ def build_all_luts():
             _pack_phases(_V_BLACK, _V_WHITE, _V_WHITE),  # L3 -> ends White
             CLEAR_PHASE_BLACK_FRAMES,
             CLEAR_PHASE_WHITE_FRAMES,
-            clear_cycles - 1,                            # SR_AB = cycles - 1
+            clear_cycles - 1,
             CLEAR_FINAL_SETTLE_FRAMES,
             0, 0, 0,
         ),
     ])
 
-    # 2) WF_DRAW_ULTRA: Fast stroke appearance + optional in-flight B->B / W->W polish
-    draw_cycles = max(1, DRAW_REPEAT_CYCLES)
-    wf_draw = _build_lut([
-        (
-            _pack_phases(_V_HOLD, _V_BLACK if DRAW_INFLIGHT_DARKEN else _V_HOLD),
-            _pack_phases(_V_WHITE, _V_WHITE),
-            _pack_phases(_V_BLACK, _V_BLACK),
-            _pack_phases(_V_HOLD, _V_WHITE if DRAW_INFLIGHT_WHITE else _V_HOLD),
-            DRAW_PHASE_A_FRAMES,
-            DRAW_PHASE_B_FRAMES,
-            draw_cycles - 1,
-            0, 0, 0, 0,
-        ),
-    ])
-
-    # 3) WF_DARKEN_FINISH: Post-stroke darken on L0 (B->B) with optional white hold
-    dk_total = max(1, DARKEN_BLACK_FRAMES)
-    dk_white = min(max(0, DARKEN_WHITE_HOLD_FRAMES), dk_total)
-    dk_pure  = dk_total - dk_white
-    wf_darken = _build_lut([
-        (
-            _pack_phases(_V_BLACK, _V_BLACK),
-            _pack_phases(_V_WHITE, _V_WHITE),
-            _pack_phases(_V_BLACK, _V_BLACK),
-            _pack_phases(_V_HOLD, _V_WHITE if dk_white > 0 else _V_HOLD),
-            dk_pure,
-            dk_white,
-            0, 0, 0, 0, 0,
-        ),
-    ])
-
-    # 4) WF_ERASE_CLEAN: Pixel-level local deep erase ONLY on L1 (B->W); L3 stays 0V!
-    erase_cycles = max(1, ERASE_SHAKE_CYCLES)
-    erase_groups = [
-        (
-            _pack_phases(_V_HOLD, _V_HOLD, _V_HOLD),
-            _pack_phases(_V_WHITE, _V_BLACK, _V_WHITE),
-            _pack_phases(_V_HOLD, _V_HOLD, _V_BLACK),
-            _pack_phases(_V_HOLD, _V_HOLD, _V_HOLD),
-            ERASE_PRE_WHITE_FRAMES,
-            ERASE_SHAKE_BLACK_FRAMES,
-            erase_cycles - 1,
-            ERASE_FINAL_WHITE_FRAMES,
-            0, 0, 0,
-        ),
-    ]
-    if ERASE_POLISH_TAIL_FRAMES > 0:
-        erase_groups.append((
-            _pack_phases(_V_BLACK),
-            _pack_phases(_V_WHITE),
-            _pack_phases(_V_BLACK),
-            _pack_phases(_V_WHITE),
-            ERASE_POLISH_TAIL_FRAMES,
-            0, 0, 0, 0, 0, 0,
-        ))
-    wf_erase = _build_lut(erase_groups)
-
-    # 5) WF_WHITE_POLISH: Flicker-free post-erase pure white sweep on L3 (W->W)
-    polish_groups = [
+    # 2) WF_PIPELINE_TICK: Single-tick per-pixel LUT
+    #    - L0 (0->0 settled black) : 0 V HOLD (never over-drives!)
+    #    - L1 (0->1 erase white)   : WHITE for PIPE_TICK_FRAMES
+    #    - L2 (1->0 draw/shake blk): BLACK for PIPE_TICK_FRAMES
+    #    - L3 (1->1 settled white) : 0 V HOLD (zero background flicker!)
+    tick_frames = max(1, PIPE_TICK_FRAMES)
+    wf_pipe = _build_lut([
         (
             _pack_phases(_V_HOLD),
             _pack_phases(_V_WHITE),
             _pack_phases(_V_BLACK),
-            _pack_phases(_V_WHITE),
-            POLISH_WHITE_FRAMES,
+            _pack_phases(_V_WHITE if PIPE_IDLE_WHITE_PULSE else _V_HOLD),
+            tick_frames,
             0, 0, 0, 0, 0, 0,
         ),
-    ]
-    if POLISH_TAIL_FRAMES > 0:
-        polish_groups.append((
-            _pack_phases(_V_HOLD),
-            _pack_phases(_V_WHITE),
-            _pack_phases(_V_BLACK),
-            _pack_phases(_V_WHITE),
-            POLISH_TAIL_FRAMES,
-            0, 0, 0, 0, 0, 0,
-        ))
-    wf_polish = _build_lut(polish_groups)
-
-    return wf_clear, wf_draw, wf_darken, wf_erase, wf_polish
+    ])
+    return wf_clear, wf_pipe
 
 
-WF_CLEAR_CUSTOM, WF_DRAW_ULTRA, WF_DARKEN_FINISH, WF_ERASE_CLEAN, WF_WHITE_POLISH = build_all_luts()
+WF_CLEAR_CUSTOM, WF_PIPELINE_TICK = build_all_luts()
+
+
+def _clamped_draw_state():
+    steps = min(max(1, PIPE_DRAW_MAX_STEPS), 63)
+    return ST_DRAW_BASE + steps
+
+
+def _clamped_erase_params():
+    pre_w = min(max(0, PIPE_ERASE_PRE_WHITE), 31)
+    shk_b = min(max(0, PIPE_ERASE_SHAKE_BLACK), 31)
+    fin_w = min(max(0, PIPE_ERASE_FINAL_WHITE), 63)
+    return pre_w, shk_b, fin_w
+
+
+def _initial_erase_state():
+    pre_w, shk_b, fin_w = _clamped_erase_params()
+    if pre_w > 0:
+        return ST_ERASE_PRE_BASE + pre_w
+    if shk_b > 0:
+        return ST_ERASE_SHK_BASE + shk_b
+    if fin_w > 0:
+        return fin_w
+    return ST_IDLE_WHITE
 
 
 # =============================================================================
-# Native Viper Helpers (~0.15 ms on Pico 2 W) with Pure-Python Fallbacks
+# Native Viper Pipeline Engine (~0.2 - 1.2 ms on Pico 2 W) + Python Fallbacks
 # =============================================================================
 try:
     import micropython
@@ -285,11 +245,114 @@ try:
             page += 1
 
     @micropython.viper
-    def _zero_buf(buf: ptr8, length: int):
+    def _fill_buf(buf: ptr8, length: int, val: int):
         i = 0
         while i < length:
-            buf[i] = 0
+            buf[i] = val
             i += 1
+
+    @micropython.viper
+    def _pipeline_step_fast(
+        pix_state: ptr8,
+        row_active: ptr8,
+        old_buf: ptr8,
+        new_buf: ptr8,
+        shk_b: int,
+        fin_w: int,
+    ) -> int:
+        """
+        Advance the full-screen per-pixel state machine by 1 pipeline tick.
+        - row_active[y] == 0: row completely settled -> skipped in 1 cycle!
+        - row_active[y] == 1: row just finished on prior tick -> write settled
+                              (0,0)/(1,1) into old/new buffers and clear to 0.
+        - row_active[y] == 2: row has actively driving pixels -> emit (old, new)
+                              pulses, decrement counters, and mark next row state.
+        Returns number of rows that have driving pixels in THIS tick (>0 => trigger 0x20).
+        """
+        driving_rows = 0
+        y = 0
+        while y < 296:
+            ra = row_active[y]
+            if ra != 0:
+                row_pix = y << 7      # y * 128
+                row_byt = y << 4      # y * 16
+                row_had_drive = 0
+                row_still_drive = 0
+
+                xb = 0
+                while xb < 16:
+                    old_b = 0
+                    new_b = 0
+                    base_p = row_pix + (xb << 3)
+                    bit = 0
+                    while bit < 8:
+                        old_b <<= 1
+                        new_b <<= 1
+                        p = base_p + bit
+                        st = pix_state[p]
+                        if st == 0:
+                            # ST_IDLE_WHITE -> (1, 1) L3=0V
+                            old_b |= 1
+                            new_b |= 1
+                        elif st == 128:
+                            # ST_IDLE_BLACK -> (0, 0) L0=0V
+                            pass
+                        elif st > 128:
+                            # ST_DRAW -> (1, 0) L2=BLACK
+                            old_b |= 1
+                            row_had_drive = 1
+                            nst = st - 1
+                            pix_state[p] = nst
+                            if nst > 128:
+                                row_still_drive = 1
+                        elif st > 96:
+                            # ST_ERASE_SHAKE_B -> (1, 0) L2=BLACK
+                            old_b |= 1
+                            row_had_drive = 1
+                            nst = st - 1
+                            if nst == 96:
+                                nst = fin_w
+                            pix_state[p] = nst
+                            if nst != 0:
+                                row_still_drive = 1
+                        elif st > 64:
+                            # ST_ERASE_PRE_W -> (0, 1) L1=WHITE
+                            new_b |= 1
+                            row_had_drive = 1
+                            nst = st - 1
+                            if nst == 64:
+                                if shk_b > 0:
+                                    nst = 96 + shk_b
+                                else:
+                                    nst = fin_w
+                            pix_state[p] = nst
+                            if nst != 0:
+                                row_still_drive = 1
+                        else:
+                            # 1..63: ST_ERASE_FIN_W -> (0, 1) L1=WHITE
+                            new_b |= 1
+                            row_had_drive = 1
+                            nst = st - 1
+                            pix_state[p] = nst
+                            if nst != 0:
+                                row_still_drive = 1
+                        bit += 1
+
+                    old_buf[row_byt + xb] = old_b
+                    new_buf[row_byt + xb] = new_b
+                    xb += 1
+
+                if row_had_drive != 0:
+                    driving_rows += 1
+                if row_still_drive != 0:
+                    row_active[y] = 2
+                elif row_had_drive != 0:
+                    # Needs 1 cleanup rewrite on next tick so old/new become settled 0V
+                    row_active[y] = 1
+                else:
+                    row_active[y] = 0
+            y += 1
+        return driving_rows
 
     _VIPER_ENABLED = True
 except Exception:
@@ -301,9 +364,77 @@ except Exception:
                 dst[dst_idx] = src[src_base + x]
                 dst_idx += 16
 
-    def _zero_buf(buf, length):
+    def _fill_buf(buf, length, val):
         for i in range(length):
-            buf[i] = 0
+            buf[i] = val
+
+    def _pipeline_step_fast(pix_state, row_active, old_buf, new_buf, shk_b, fin_w):
+        driving_rows = 0
+        for y in range(296):
+            ra = row_active[y]
+            if ra == 0:
+                continue
+            row_pix = y << 7
+            row_byt = y << 4
+            row_had_drive = 0
+            row_still_drive = 0
+            for xb in range(16):
+                old_b = 0
+                new_b = 0
+                base_p = row_pix + (xb << 3)
+                for bit in range(8):
+                    old_b <<= 1
+                    new_b <<= 1
+                    p = base_p + bit
+                    st = pix_state[p]
+                    if st == 0:
+                        old_b |= 1
+                        new_b |= 1
+                    elif st == 128:
+                        pass
+                    elif st > 128:
+                        old_b |= 1
+                        row_had_drive = 1
+                        nst = st - 1
+                        pix_state[p] = nst
+                        if nst > 128:
+                            row_still_drive = 1
+                    elif st > 96:
+                        old_b |= 1
+                        row_had_drive = 1
+                        nst = st - 1
+                        if nst == 96:
+                            nst = fin_w
+                        pix_state[p] = nst
+                        if nst != 0:
+                            row_still_drive = 1
+                    elif st > 64:
+                        new_b |= 1
+                        row_had_drive = 1
+                        nst = st - 1
+                        if nst == 64:
+                            nst = (96 + shk_b) if shk_b > 0 else fin_w
+                        pix_state[p] = nst
+                        if nst != 0:
+                            row_still_drive = 1
+                    else:
+                        new_b |= 1
+                        row_had_drive = 1
+                        nst = st - 1
+                        pix_state[p] = nst
+                        if nst != 0:
+                            row_still_drive = 1
+                old_buf[row_byt + xb] = old_b
+                new_buf[row_byt + xb] = new_b
+            if row_had_drive:
+                driving_rows += 1
+            if row_still_drive:
+                row_active[y] = 2
+            elif row_had_drive:
+                row_active[y] = 1
+            else:
+                row_active[y] = 0
+        return driving_rows
 
     _VIPER_ENABLED = False
 
@@ -365,29 +496,22 @@ class HardwareConfig:
 
 
 # =============================================================================
-# 2.9" e-Paper Driver (Dynamic Tunable 5-LUT Continuous Partial Session)
+# 2.9" e-Paper Driver (Dual-RAM 0x24 + 0x26 Pipeline Driver)
 # =============================================================================
-class EPD_2in9_Landscape:
+class EPD_2in9_Pipeline:
     def __init__(self, hw):
         self.hw = hw
-        self.width = LANDSCAPE_WIDTH    # 296
-        self.height = LANDSCAPE_HEIGHT  # 128
+        self.width = LANDSCAPE_WIDTH
+        self.height = LANDSCAPE_HEIGHT
 
-        self.buffer = bytearray(self.width * self.height // 8)
-        self.fb = framebuf.FrameBuffer(
-            self.buffer, self.width, self.height, framebuf.MONO_VLSB
-        )
+        # Dual physical buffers (128x296 MONO_HLSB = 4,736 bytes each)
+        self.old_phys = bytearray(EPD_PHYS_WIDTH * EPD_PHYS_HEIGHT // 8)
+        self.new_phys = bytearray(EPD_PHYS_WIDTH * EPD_PHYS_HEIGHT // 8)
 
-        self._phys_buf = bytearray(EPD_PHYS_WIDTH * EPD_PHYS_HEIGHT // 8)
         self._partial_powered = False
-        self._active_lut = None
 
     def is_partial_powered(self):
         return self._partial_powered
-
-    def _transpose_to_phys(self, src):
-        _transpose_fast(src, self._phys_buf)
-        return self._phys_buf
 
     def is_busy(self):
         return self.hw.busy_pin.value() == 1
@@ -446,19 +570,10 @@ class EPD_2in9_Landscape:
         if wait:
             self.wait_busy()
 
-    def _load_lut(self, lut):
-        """Hot-swap 153-byte LUT SRAM in < 1 ms without resetting the panel."""
-        if self._active_lut is lut:
-            return
+    def _load_lut_with_voltages(self, lut):
         self.send_command(0x32)
         self.send_data_buf(lut)
         self.wait_busy()
-        self._active_lut = lut
-
-    def _load_lut_with_voltages(self, lut):
-        """Load custom LUT + driving voltages for Display Mode 1 (0xC7)."""
-        self._active_lut = None
-        self._load_lut(lut)
         self.send_command(0x3F)
         self.send_data(EPD_V_EOPT)
         self.send_command(0x03)
@@ -472,7 +587,6 @@ class EPD_2in9_Landscape:
 
     def init(self):
         self._partial_powered = False
-        self._active_lut = None
         self.reset()
         self.wait_busy()
 
@@ -496,22 +610,18 @@ class EPD_2in9_Landscape:
         self.set_cursor(0, 0)
         self.wait_busy()
 
-    def display_base(self, image=None):
-        """
-        Full refresh (blocking). Writes both 0x24 and 0x26 RAM to sync Ping-Pong.
-        Honors CLEAR_USE_OTP and CLEAR_PASS_COUNT.
-        """
-        if image is None:
-            image = self.buffer
-        phys = self._transpose_to_phys(image)
+    def display_base_landscape(self, land_buf):
+        """Full refresh (blocking). Transposes land_buf into BOTH old_phys and new_phys."""
+        _transpose_fast(land_buf, self.new_phys)
+        self.old_phys[:] = self.new_phys
 
         self.set_cursor(0, 0)
-        self.send_command(0x24)  # Write New RAM
-        self.send_data_buf(phys)
+        self.send_command(0x24)  # New RAM
+        self.send_data_buf(self.new_phys)
 
         self.set_cursor(0, 0)
-        self.send_command(0x26)  # Write Old RAM
-        self.send_data_buf(phys)
+        self.send_command(0x26)  # Old RAM
+        self.send_data_buf(self.old_phys)
 
         passes = max(1, CLEAR_PASS_COUNT)
         t0 = utime.ticks_ms()
@@ -525,38 +635,35 @@ class EPD_2in9_Landscape:
             self._load_lut_with_voltages(WF_CLEAR_CUSTOM)
             for _ in range(passes):
                 self.send_command(0x22)
-                self.send_data(0xC7)  # Use custom 0x32 LUT in Display Mode 1
+                self.send_data(0xC7)
                 self.send_command(0x20)
                 self.wait_busy()
         elapsed = utime.ticks_diff(utime.ticks_ms(), t0)
         print("Clear [{} x{}]: {} ms".format("OTP" if CLEAR_USE_OTP else "CUSTOM", passes, elapsed))
-
         self._partial_powered = False
-        self._active_lut = None
 
-    def _begin_partial_session(self, lut):
+    def _begin_pipeline_session(self):
         self.hw.reset_pin.value(0)
         utime.sleep_us(200)
         self.hw.reset_pin.value(1)
 
-        self._active_lut = None
-        self._load_lut(lut)
+        self._load_lut_with_voltages(WF_PIPELINE_TICK)
 
         self.send_command(0x37)
-        self.send_data_buf(PARTIAL_OPT_37)
+        self.send_data_buf(PIPELINE_OPT_37)
 
         self.send_command(0x3C)
         self.send_data(0x80)
 
         self.send_command(0x22)
-        self.send_data(0xC0)
+        self.send_data(0xC0)     # Clock & Analog ON once for session
         self.send_command(0x20)
         self.wait_busy()
 
         self.set_window(0, 0, EPD_PHYS_WIDTH - 1, EPD_PHYS_HEIGHT - 1)
         self._partial_powered = True
 
-    def end_partial_session(self):
+    def end_pipeline_session(self):
         if not self._partial_powered:
             return
         self.wait_busy()
@@ -565,32 +672,32 @@ class EPD_2in9_Landscape:
         self.send_command(0x20)
         self.wait_busy()
         self._partial_powered = False
-        self._active_lut = None
 
-    def display_partial_async(self, image=None, lut=WF_DRAW_ULTRA):
+    def fire_pipeline_tick_async(self):
+        """
+        Blast BOTH old_phys (0x26) and new_phys (0x24) in ~4.8 ms at 16 MHz SPI
+        and trigger one non-blocking Display Mode 2 tick (0x22 0x0C, ~40 ms).
+        """
         if self.is_busy():
             return False
-        if image is None:
-            image = self.buffer
-
         if not self._partial_powered:
-            self._begin_partial_session(lut)
-        else:
-            self._load_lut(lut)
+            self._begin_pipeline_session()
 
-        phys = self._transpose_to_phys(image)
         self.set_cursor(0, 0, wait=False)
-        self.send_command(0x24)
-        self.send_data_buf(phys)
+        self.send_command(0x26)  # Old RAM (explicitly controls L0/L1/L2/L3 per pixel!)
+        self.send_data_buf(self.old_phys)
 
-        # Mode 2 Display ONLY (0x0C): keep Analog & Clock ON for rapid follow-up frames
+        self.set_cursor(0, 0, wait=False)
+        self.send_command(0x24)  # New RAM
+        self.send_data_buf(self.new_phys)
+
         self.send_command(0x22)
-        self.send_data(0x0C)
+        self.send_data(0x0C)     # Mode 2 Display ONLY, keep Analog & Clock ON
         self.send_command(0x20)
         return True
 
     def sleep(self):
-        self.end_partial_session()
+        self.end_pipeline_session()
         self.send_command(0x10)
         self.send_data(0x01)
         utime.sleep_ms(100)
@@ -662,42 +769,45 @@ class ICNT86_Landscape:
 
 
 # =============================================================================
-# Handwriting Application (Per-Pixel Trail Ring Buffer + Tunable Multi-Pass)
+# Handwriting Application — Method 2 Full-Screen Per-Pixel Pipeline
 # =============================================================================
 class HandwritingApp:
     def __init__(self):
+        gc.collect()
         self.hw = HardwareConfig()
-        self.epd = EPD_2in9_Landscape(self.hw)
+        self.epd = EPD_2in9_Pipeline(self.hw)
         self.tp = ICNT86_Landscape(self.hw)
 
-        # Persistent layer for KEY1 (Normal Draw Mode)
+        # Logical 296x128 canvas: holds toolbar (y=0..15) + KEY1 permanent ink (y=16..127)
         self.static_buf = bytearray(LANDSCAPE_WIDTH * LANDSCAPE_HEIGHT // 8)
         self.static_fb = framebuf.FrameBuffer(
             self.static_buf, LANDSCAPE_WIDTH, LANDSCAPE_HEIGHT, framebuf.MONO_VLSB
         )
 
-        # Pre-allocated Per-Pixel Trail Storage (~94 KB total, zero GC churn)
-        self.trail_ref = bytearray(LANDSCAPE_WIDTH * LANDSCAPE_HEIGHT)
-        self._tx = array("H", (0 for _ in range(TRAIL_CAP)))  # uint16 X: 0..295
-        self._ty = bytearray(TRAIL_CAP)                       # uint8  Y: 0..127
-        self._tt = array("I", (0 for _ in range(TRAIL_CAP)))  # uint32 ticks_ms
+        # --- FULL-SCREEN Per-Pixel Pipeline State (100% of 296x128 = 37,888 px) ---
+        # Stored in physical row-major order: index = y_phys * 128 + x_phys
+        # where x_phys = 127 - y_land, y_phys = x_land. NEVER overflows!
+        self.pix_state  = bytearray(TOTAL_PIXELS)       # 37.0 KB: per-pixel waveform state
+        self.row_active = bytearray(EPD_PHYS_HEIGHT)    #  0.3 KB: 0=idle, 1=cleanup, 2=driving
+
+        # --- FULL-SCREEN KEY2 Trail Reference Counter + Ring Queue ---
+        # Using range(TRAIL_CAP) gives exact single-shot allocation (no realloc fragmentation)
+        self.trail_ref  = bytearray(TOTAL_PIXELS)       # 37.0 KB: crossing-stroke ref count
+        self._tx = array("H", range(TRAIL_CAP))         # uint16 X: 0..295 (32 KB for 16384)
+        self._ty = bytearray(TRAIL_CAP)                 # uint8  Y: 0..127 (16 KB for 16384)
+        self._tt = array("I", range(TRAIL_CAP))         # uint32 ticks_ms  (64 KB for 16384)
         self._q_head = 0
         self._q_tail = 0
         self._q_count = 0
 
         self.mode = MODE_DRAW
-        self.dirty = False
-        self._erase_passes_left  = 0
-        self._polish_passes_left = 0
-        self._darken_passes_left = 0
+        self._has_work = False
 
         self.last_pt = None
         self.last_touch_ms = 0
-        self.last_draw_ms = 0
-        self.last_refresh_ms = 0
-        self._refresh_start_ms = None
-        self._refresh_tag = ""
-        self._frame_count = 0
+        self.last_tick_ms = 0
+        self._tick_start_ms = None
+        self._tick_count = 0
 
         self.prev_keys = [1, 1, 1]
         self.last_key_ms = 0
@@ -706,25 +816,65 @@ class HandwritingApp:
         if self.hw.led is not None:
             self.hw.led.value(state)
 
-    def _draw_thick_line(self, fb, x0, y0, x1, y1, color=COLOR_BLACK, size=BRUSH_SIZE):
-        max_x = LANDSCAPE_WIDTH - size
+    def _enqueue_pixel_black(self, x_l, y_l):
+        """Start exact PIPE_DRAW_MAX_STEPS black pipeline ONLY if pixel isn't already black."""
+        p_idx = (x_l << 7) + (127 - y_l)
+        if self.pix_state[p_idx] < ST_IDLE_BLACK:
+            self.pix_state[p_idx] = _clamped_draw_state()
+            self.row_active[x_l] = 2
+            self._has_work = True
+
+    def _enqueue_pixel_white(self, x_l, y_l):
+        """Start 3-phase local erase pipeline ONLY if pixel isn't already settled white."""
+        p_idx = (x_l << 7) + (127 - y_l)
+        st = self.pix_state[p_idx]
+        if st >= ST_IDLE_BLACK:
+            self.pix_state[p_idx] = _initial_erase_state()
+            self.row_active[x_l] = 2
+            self._has_work = True
+
+    def _draw_brush_key1(self, px, py):
+        """Stamp 2x2 permanent black brush into static_buf & enqueue into black pipeline."""
+        sbuf = self.static_buf
+        pstate = self.pix_state
+        r_act = self.row_active
+        draw_st = _clamped_draw_state()
+        for dy in range(BRUSH_SIZE):
+            yy = py + dy
+            byte_row = (yy >> 3) * 296
+            inv_mask = ~(1 << (yy & 7)) & 0xFF
+            x_p = 127 - yy
+            for dx in range(BRUSH_SIZE):
+                xx = px + dx
+                sbuf[byte_row + xx] &= inv_mask
+                p_idx = (xx << 7) + x_p
+                # Respect pulse cap: don't re-trigger if pixel is already black/drawing!
+                if pstate[p_idx] < ST_IDLE_BLACK:
+                    pstate[p_idx] = draw_st
+                    r_act[xx] = 2
+                    self._has_work = True
+
+    def _draw_line_key1(self, x0, y0, x1, y1):
+        max_x = LANDSCAPE_WIDTH - BRUSH_SIZE
         min_y = TOOLBAR_HEIGHT
-        max_y = LANDSCAPE_HEIGHT - size
+        max_y = LANDSCAPE_HEIGHT - BRUSH_SIZE
 
         x0 = min(max(x0, 0), max_x)
         x1 = min(max(x1, 0), max_x)
         y0 = min(max(y0, min_y), max_y)
         y1 = min(max(y1, min_y), max_y)
 
-        if x0 == x1 and y0 == y1:
-            fb.fill_rect(x0, y0, size, size, color)
-            return
+        dx = x1 - x0
+        dy = y1 - y0
+        adx = dx if dx >= 0 else -dx
+        ady = dy if dy >= 0 else -dy
+        steps = adx if adx >= ady else ady
 
-        fb.line(x0, y0, x1, y1, color)
-        if size >= 2:
-            fb.line(x0 + 1, y0, x1 + 1, y1, color)
-            fb.line(x0, y0 + 1, x1, y1 + 1, color)
-            fb.line(x0 + 1, y0 + 1, x1 + 1, y1 + 1, color)
+        if steps == 0:
+            self._draw_brush_key1(x1, y1)
+            return
+        for i in range(1, steps + 1):
+            self._draw_brush_key1(x0 + (dx * i) // steps, y0 + (dy * i) // steps)
 
     def _trail_stamp_pixel(self, px, py, ts):
         if self._q_count >= TRAIL_CAP:
@@ -738,19 +888,24 @@ class HandwritingApp:
         self._q_count += 1
 
         ref = self.trail_ref
-        ebuf = self.epd.buffer
+        pstate = self.pix_state
+        r_act = self.row_active
+        draw_st = _clamped_draw_state()
         for dy in range(BRUSH_SIZE):
             yy = py + dy
             row_off = yy * 296
-            byte_row = (yy >> 3) * 296
-            inv_mask = ~(1 << (yy & 7)) & 0xFF
+            x_p = 127 - yy
             for dx in range(BRUSH_SIZE):
                 xx = px + dx
                 r_idx = row_off + xx
                 c = ref[r_idx]
                 if c < 255:
                     ref[r_idx] = c + 1
-                ebuf[byte_row + xx] &= inv_mask
+                p_idx = (xx << 7) + x_p
+                if pstate[p_idx] < ST_IDLE_BLACK:
+                    pstate[p_idx] = draw_st
+                    r_act[xx] = 2
+                    self._has_work = True
 
     def _trail_pop_oldest(self):
         head = self._q_head
@@ -760,13 +915,16 @@ class HandwritingApp:
         self._q_count -= 1
 
         ref = self.trail_ref
-        ebuf = self.epd.buffer
         sbuf = self.static_buf
+        pstate = self.pix_state
+        r_act = self.row_active
+        erase_st = _initial_erase_state()
         for dy in range(BRUSH_SIZE):
             yy = py + dy
             row_off = yy * 296
             byte_row = (yy >> 3) * 296
             bit_mask = 1 << (yy & 7)
+            x_p = 127 - yy
             for dx in range(BRUSH_SIZE):
                 xx = px + dx
                 r_idx = row_off + xx
@@ -775,9 +933,13 @@ class HandwritingApp:
                     c -= 1
                     ref[r_idx] = c
                     if c == 0:
-                        b_idx = byte_row + xx
-                        if sbuf[b_idx] & bit_mask:
-                            ebuf[b_idx] |= bit_mask
+                        # Only erase to white if KEY1 permanent static_buf is white here
+                        if sbuf[byte_row + xx] & bit_mask:
+                            p_idx = (xx << 7) + x_p
+                            if pstate[p_idx] >= ST_IDLE_BLACK:
+                                pstate[p_idx] = erase_st
+                                r_act[xx] = 2
+                                self._has_work = True
 
     def _trail_add_stroke(self, x0, y0, x1, y1, t0, t1):
         max_x = LANDSCAPE_WIDTH - BRUSH_SIZE
@@ -812,7 +974,8 @@ class HandwritingApp:
             pt = utime.ticks_add(base_t, (dt * i) // steps)
             self._trail_stamp_pixel(px, py, pt)
 
-    def _draw_toolbar(self, fb):
+    def _draw_toolbar_to_static(self):
+        fb = self.static_fb
         fb.fill_rect(0, 0, LANDSCAPE_WIDTH, TOOLBAR_HEIGHT, COLOR_WHITE)
         fb.hline(0, TOOLBAR_HEIGHT - 1, LANDSCAPE_WIDTH, COLOR_BLACK)
 
@@ -833,32 +996,71 @@ class HandwritingApp:
             fb.rect(136, 1, 96, 13, COLOR_BLACK)
             fb.text(trail_label, 140, 4, COLOR_BLACK)
 
-        fb.text("PX-HD", 252, 4, COLOR_BLACK)
+        fb.text("PIPE2", 252, 4, COLOR_BLACK)
+
+    def _sync_toolbar_to_pipeline(self):
+        """Diff toolbar region (y=0..15) in static_buf against pix_state so mode switches cleanly."""
+        sbuf = self.static_buf
+        pstate = self.pix_state
+        r_act = self.row_active
+        draw_st = _clamped_draw_state()
+        erase_st = _initial_erase_state()
+
+        for yy in range(TOOLBAR_HEIGHT):
+            byte_row = (yy >> 3) * 296
+            bit_mask = 1 << (yy & 7)
+            x_p = 127 - yy
+            for xx in range(LANDSCAPE_WIDTH):
+                want_white = (sbuf[byte_row + xx] & bit_mask) != 0
+                p_idx = (xx << 7) + x_p
+                st = pstate[p_idx]
+                if want_white:
+                    if st >= ST_IDLE_BLACK:
+                        pstate[p_idx] = erase_st
+                        r_act[xx] = 2
+                        self._has_work = True
+                else:
+                    if st < ST_IDLE_BLACK:
+                        pstate[p_idx] = draw_st
+                        r_act[xx] = 2
+                        self._has_work = True
+
+    def _sync_full_screen_settled(self):
+        """After KEY0 full clear, initialize pix_state to exact settled BLACK/WHITE."""
+        _fill_buf(self.pix_state, TOTAL_PIXELS, ST_IDLE_WHITE)
+        _fill_buf(self.row_active, EPD_PHYS_HEIGHT, 0)
+        sbuf = self.static_buf
+        pstate = self.pix_state
+        # Only toolbar (y=0..15) contains black pixels right after full clear
+        for yy in range(TOOLBAR_HEIGHT):
+            byte_row = (yy >> 3) * 296
+            bit_mask = 1 << (yy & 7)
+            x_p = 127 - yy
+            for xx in range(LANDSCAPE_WIDTH):
+                if (sbuf[byte_row + xx] & bit_mask) == 0:
+                    pstate[(xx << 7) + x_p] = ST_IDLE_BLACK
 
     def clear_all(self, wait_prev=True):
-        """KEY0: Wipe permanent strokes + per-pixel trail and run tunable full clear."""
+        """KEY0: Wipe all strokes + pipeline states and run tunable full clear."""
         print("KEY0 -> Clear screen")
         self._blink_led(1)
         self._q_head = 0
         self._q_tail = 0
         self._q_count = 0
-        _zero_buf(self.trail_ref, len(self.trail_ref))
+        _fill_buf(self.trail_ref, TOTAL_PIXELS, 0)
         self.last_pt = None
-        self._erase_passes_left  = 0
-        self._polish_passes_left = 0
-        self._darken_passes_left = 0
-        self._refresh_start_ms = None
+        self._has_work = False
+        self._tick_start_ms = None
 
         self.static_fb.fill(COLOR_WHITE)
-        self.epd.buffer[:] = self.static_buf
-        self._draw_toolbar(self.epd.fb)
+        self._draw_toolbar_to_static()
 
         if wait_prev:
-            self.epd.end_partial_session()
+            self.epd.end_pipeline_session()
             self.epd.wait_busy()
         self.epd.init()
-        self.epd.display_base(self.epd.buffer)
-        self.dirty = False
+        self.epd.display_base_landscape(self.static_buf)
+        self._sync_full_screen_settled()
         self._blink_led(0)
 
     def set_mode(self, new_mode):
@@ -866,12 +1068,10 @@ class HandwritingApp:
             return
         self.mode = new_mode
         self.last_pt = None
-        self._darken_passes_left = 0
-        mode_name = "DRAW" if new_mode == MODE_DRAW else "TRAIL ({:.1f}s)".format(TRAIL_TTL_MS / 1000.0)
+        mode_name = "DRAW (Pipeline)" if new_mode == MODE_DRAW else "TRAIL ({:.1f}s Pipeline)".format(TRAIL_TTL_MS / 1000.0)
         print("Mode switched ->", mode_name)
-        self._draw_toolbar(self.epd.fb)
-        self._erase_passes_left = max(1, ERASE_PASS_COUNT)
-        self.dirty = True
+        self._draw_toolbar_to_static()
+        self._sync_toolbar_to_pipeline()
 
     def _poll_keys(self, now_ms):
         cur = [
@@ -927,53 +1127,34 @@ class HandwritingApp:
                 is_new_stroke = True
 
         self.last_pt = (x, y)
-        self.last_draw_ms = now_ms
 
         if self.mode == MODE_DRAW:
-            self._draw_thick_line(self.static_fb, x0, y0, x, y, COLOR_BLACK, BRUSH_SIZE)
-            self._draw_thick_line(self.epd.fb, x0, y0, x, y, COLOR_BLACK, BRUSH_SIZE)
-            self.dirty = True
-            if DARKEN_ENABLE and DARKEN_PASS_COUNT > 0:
-                self._darken_passes_left = DARKEN_PASS_COUNT
+            self._draw_line_key1(x0, y0, x, y)
         else:
             t0 = now_ms if is_new_stroke else prev_ms
             self._trail_add_stroke(x0, y0, x, y, t0, now_ms)
-            self.dirty = True
 
     def _update_trail_expiry(self, now_ms):
-        expired = 0
         tt = self._tt
         while self._q_count > 0:
             if utime.ticks_diff(now_ms, tt[self._q_head]) >= TRAIL_TTL_MS:
                 self._trail_pop_oldest()
-                expired += 1
             else:
                 break
-        if expired > 0:
-            self.dirty = True
-            self._erase_passes_left = max(1, ERASE_PASS_COUNT)
-
-    def _trigger_partial(self, now_ms, lut, tag):
-        if self.epd.display_partial_async(self.epd.buffer, lut=lut):
-            self.last_refresh_ms = now_ms
-            self._refresh_start_ms = now_ms
-            self._refresh_tag = tag
-            return True
-        return False
-
-    def _queue_polish_after_erase(self):
-        if self._erase_passes_left == 0 and POLISH_ENABLE and POLISH_PASS_COUNT > 0:
-            self._polish_passes_left = POLISH_PASS_COUNT
 
     def run(self):
         utime.sleep_ms(100)
-        print("1/3 Init e-Paper (296x128, Viper={}, SPI={}MHz, FR={}, Ring={})...".format(
-            _VIPER_ENABLED, SPI_BAUDRATE // 1_000_000, LUT_FRAME_RATE, TRAIL_CAP
+        gc.collect()
+        free_kb = gc.mem_free() // 1024 if hasattr(gc, "mem_free") else -1
+        print("1/3 Init Method-2 Per-Pixel Pipeline (Viper={}, SPI={}MHz, Tick={}f, Cap={}, FreeRAM={}KB)...".format(
+            _VIPER_ENABLED, SPI_BAUDRATE // 1_000_000, PIPE_TICK_FRAMES, PIPE_DRAW_MAX_STEPS, free_kb
         ))
         self.clear_all(wait_prev=False)
         print("2/3 Init ICNT86 Touch...")
         self.tp.init()
         print("3/3 Ready! KEY0=Clear | KEY1=Draw | KEY2=Per-Pixel Trail")
+
+        _, shk_b, fin_w = _clamped_erase_params()
 
         while True:
             now_ms = utime.ticks_ms()
@@ -984,41 +1165,37 @@ class HandwritingApp:
             # 2. Sample capacitive touch continuously (even while panel is refreshing)
             self._poll_touch(now_ms)
 
-            # 3. Expire individual trail pixels whose exact timestamp reached TRAIL_TTL_MS
+            # 3. Expire individual trail pixels into the 3-phase local erase pipeline
             self._update_trail_expiry(now_ms)
 
-            # 4. Dynamic tunable multi-pass partial refresh scheduler
+            # 4. Step the full-screen per-pixel pipeline whenever panel is free
             if not self.epd.is_busy():
-                if self._refresh_start_ms is not None:
-                    elapsed = utime.ticks_diff(now_ms, self._refresh_start_ms)
-                    self._refresh_start_ms = None
-                    self._frame_count += 1
-                    if self._frame_count <= 5 or self._frame_count % 15 == 0 or self._refresh_tag != "DRAW":
-                        print("Partial [{}] #{}: {} ms".format(self._refresh_tag, self._frame_count, elapsed))
+                if self._tick_start_ms is not None:
+                    elapsed = utime.ticks_diff(now_ms, self._tick_start_ms)
+                    self._tick_start_ms = None
+                    self._tick_count += 1
+                    if self._tick_count <= 5 or self._tick_count % 25 == 0:
+                        print("Pipeline tick #{}: {} ms".format(self._tick_count, elapsed))
 
-                if self.dirty:
-                    if self._erase_passes_left > 0:
-                        if self._trigger_partial(now_ms, WF_ERASE_CLEAN, "ERASE"):
-                            self.dirty = False
-                            self._erase_passes_left -= 1
-                            self._queue_polish_after_erase()
+                if self._has_work:
+                    driving_rows = _pipeline_step_fast(
+                        self.pix_state,
+                        self.row_active,
+                        self.epd.old_phys,
+                        self.epd.new_phys,
+                        shk_b,
+                        fin_w,
+                    )
+                    if driving_rows > 0:
+                        if self.epd.fire_pipeline_tick_async():
+                            self.last_tick_ms = now_ms
+                            self._tick_start_ms = now_ms
                     else:
-                        if self._trigger_partial(now_ms, WF_DRAW_ULTRA, "DRAW"):
-                            self.dirty = False
-                elif self._erase_passes_left > 0:
-                    if self._trigger_partial(now_ms, WF_ERASE_CLEAN, "ERASE"):
-                        self._erase_passes_left -= 1
-                        self._queue_polish_after_erase()
-                elif self._polish_passes_left > 0:
-                    if self._trigger_partial(now_ms, WF_WHITE_POLISH, "POLISH"):
-                        self._polish_passes_left -= 1
-                elif self._darken_passes_left > 0 and self.last_pt is None:
-                    if utime.ticks_diff(now_ms, self.last_draw_ms) >= DARKEN_DELAY_MS:
-                        if self._trigger_partial(now_ms, WF_DARKEN_FINISH, "DARKEN"):
-                            self._darken_passes_left -= 1
+                        # All pixels on the entire screen have reached settled 0V!
+                        self._has_work = False
                 elif self.epd.is_partial_powered():
-                    if utime.ticks_diff(now_ms, self.last_refresh_ms) >= IDLE_POWERDOWN_MS:
-                        self.epd.end_partial_session()
+                    if utime.ticks_diff(now_ms, self.last_tick_ms) >= IDLE_POWERDOWN_MS:
+                        self.epd.end_pipeline_session()
 
             utime.sleep_ms(1)
 

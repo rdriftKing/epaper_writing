@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pico_CapTouch_ePaper_Test_2in9.py 完整導讀手冊</title>
+  <style>
+    :root {
+      --navy: #0f172a;
+      --navy-2: #1e293b;
+      --accent: #2563eb;
+      --accent-soft: #dbeafe;
+      --teal: #0d9488;
+      --teal-soft: #ccfbf1;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --rose: #dc2626;
+      --rose-soft: #fee2e2;
+      --violet: #7c3aed;
+      --violet-soft: #ede9fe;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --code-bg: #0f172a;
+      --code-text: #e2e8f0;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+    }
+
+    /* Sticky Top Nav */
+    header.topbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: var(--navy);
+      color: #fff;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.25);
+    }
+    .topbar-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 58px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: 0.3px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-badge {
+      background: var(--accent);
+      color: #fff;
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    nav.nav-links {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    nav.nav-links a {
+      color: #cbd5e1;
+      text-decoration: none;
+      font-size: 0.88rem;
+      padding: 6px 11px;
+      border-radius: 6px;
+      transition: background 0.15s, color 0.15s;
+    }
+    nav.nav-links a:hover {
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+    }
+
+    /* Main Layout */
+    main {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 28px 20px 80px;
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+      color: #fff;
+      border-radius: 16px;
+      padding: 32px 34px;
+      margin-bottom: 28px;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+    }
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: 1.75rem;
+      line-height: 1.3;
+    }
+    .hero p {
+      margin: 0 0 20px;
+      color: #cbd5e1;
+      max-width: 820px;
+    }
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+    }
+    .stat-pill {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .stat-pill .label {
+      font-size: 0.78rem;
+      color: #94a3b8;
+      display: block;
+    }
+    .stat-pill .val {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    /* Section */
+    section.block {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 26px 28px;
+      margin-bottom: 24px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      scroll-margin-top: 74px;
+    }
+    section.block h2 {
+      margin: 0 0 6px;
+      font-size: 1.35rem;
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .sec-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 0.88rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .sec-sub {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    /* Grids & Cards */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 18px;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      background: #fff;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.05rem;
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .line-tag {
+      font-family: Consolas, monospace;
+      font-size: 0.76rem;
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .line-tag.teal { background: var(--teal-soft); color: var(--teal); }
+    .line-tag.amber { background: var(--amber-soft); color: var(--amber); }
+    .line-tag.violet { background: var(--violet-soft); color: var(--violet); }
+    .line-tag.rose { background: var(--rose-soft); color: var(--rose); }
+
+    /* Callouts */
+    .callout {
+      border-left: 4px solid var(--accent);
+      background: #f0f7ff;
+      padding: 14px 16px;
+      border-radius: 0 10px 10px 0;
+      margin: 16px 0;
+      font-size: 0.94rem;
+    }
+    .callout.warn {
+      border-left-color: var(--amber);
+      background: #fffbeb;
+    }
+    .callout.danger {
+      border-left-color: var(--rose);
+      background: #fef2f2;
+    }
+    .callout.tip {
+      border-left-color: var(--teal);
+      background: #f0fdfa;
+    }
+    .callout strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--navy);
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 14px 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f1f5f9;
+      color: var(--navy);
+      font-weight: 700;
+    }
+    tr:hover td { background: #f8fafc; }
+
+    /* Inline code & Code blocks */
+    code {
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 0.88em;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    pre.code-block {
+      background: var(--code-bg);
+      color: var(--code-text);
+      padding: 16px 18px;
+      border-radius: 10px;
+      overflow-x: auto;
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 0.85rem;
+      line-height: 1.55;
+      margin: 12px 0;
+    }
+    .kw { color: #93c5fd; font-weight: 600; }
+    .fn { color: #fde68a; }
+    .cm { color: #94a3b8; font-style: italic; }
+    .str { color: #86efac; }
+    .num { color: #fda4af; }
+
+    /* Interactive e-Paper Simulator */
+    .sim-layout {
+      display: grid;
+      grid-template-columns: 290px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 780px) {
+      .sim-layout { grid-template-columns: 1fr; }
+    }
+    .epaper-bezel {
+      background: #1e293b;
+      padding: 18px 18px 22px;
+      border-radius: 18px;
+      box-shadow: 0 12px 26px rgba(15, 23, 42, 0.25);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .epaper-screen {
+      width: 224px;
+      height: 518px; /* 128x296 scaled 1.75x */
+      background: #f3f4f0;
+      border: 3px solid #94a3b8;
+      border-radius: 4px;
+      position: relative;
+      transition: filter 0.12s;
+      user-select: none;
+    }
+    .epaper-screen.flashing {
+      filter: invert(1);
+    }
+    .epaper-keys {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      justify-content: center;
+    }
+    .epaper-keys button {
+      flex: 1;
+      background: #334155;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 7px 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.08s;
+    }
+    .epaper-keys button:hover { background: #475569; }
+    .epaper-keys button:active { transform: translateY(1px); }
+
+    .sim-info-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .sim-console {
+      background: #0f172a;
+      color: #86efac;
+      font-family: Consolas, monospace;
+      font-size: 0.84rem;
+      padding: 12px 14px;
+      border-radius: 10px;
+      min-height: 92px;
+      max-height: 140px;
+      overflow-y: auto;
+    }
+    .sim-console .dim { color: #64748b; }
+
+    /* Accordion for Section-by-Section Code Walkthrough */
+    .acc-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 12px;
+      overflow: hidden;
+      background: #fff;
+    }
+    .acc-header {
+      width: 100%;
+      text-align: left;
+      background: #f8fafc;
+      border: none;
+      padding: 14px 18px;
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--navy);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .acc-header:hover { background: #f1f5f9; }
+    .acc-arrow {
+      font-size: 0.85rem;
+      color: var(--muted);
+      transition: transform 0.2s;
+    }
+    .acc-item.open .acc-arrow { transform: rotate(90deg); }
+    .acc-body {
+      display: none;
+      padding: 16px 20px;
+      border-top: 1px solid var(--border);
+    }
+    .acc-item.open .acc-body { display: block; }
+
+    /* SVG diagrams */
+    .svg-box {
+      width: 100%;
+      overflow-x: auto;
+      padding: 8px 0;
+      text-align: center;
+    }
+    .svg-box svg {
+      max-width: 100%;
+      height: auto;
+    }
+
+    .badge-bug {
+      display: inline-block;
+      background: var(--rose);
+      color: #fff;
+      font-size: 0.72rem;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-weight: 700;
+      margin-right: 6px;
+    }
+    .badge-perf {
+      display: inline-block;
+      background: var(--amber);
+      color: #fff;
+      font-size: 0.72rem;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-weight: 700;
+      margin-right: 6px;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 32px;
+    }
+  </style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span>Pico_CapTouch_ePaper_Test_2in9.py 導讀</span>
+      <span class="brand-badge">MicroPython · 738 行</span>
+    </div>
+    <nav class="nav-links">
+      <a href="#overview">程式全貌</a>
+      <a href="#hardware">硬體腳位</a>
+      <a href="#modules">四大元件</a>
+      <a href="#ui-sim">互動模擬畫面</a>
+      <a href="#flow">主迴圈流程</a>
+      <a href="#bugs">已知坑與除錯</a>
+      <a href="#walkthrough">逐段程式碼導讀</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- HERO -->
+  <div class="hero" id="overview">
+    <h1>Waveshare 2.9 吋電容觸控電子紙範例程式導讀</h1>
+    <p>
+      這份離線指南帶你從零看懂 <code>python/Pico_CapTouch_ePaper_Test_2in9.py</code>（共 738 行）：
+      從 Raspberry Pi Pico / Pico 2 W 如何用 <strong>SPI 控制電子紙</strong>、用 <strong>I2C 讀取觸控座標</strong>，
+      到 <code>FrameBuffer</code> 記憶體畫布、全刷與局刷原理，以及原廠範例裡隱藏的幾個 Bug。
+    </p>
+    <div class="hero-stats">
+      <div class="stat-pill">
+        <span class="label">目標螢幕</span>
+        <span class="val">2.9 吋黑白 / 4 灰階（128×296）</span>
+      </div>
+      <div class="stat-pill">
+        <span class="label">顯示驅動介面</span>
+        <span class="val">SPI1（4 MHz）+ 4 控制腳</span>
+      </div>
+      <div class="stat-pill">
+        <span class="label">觸控晶片介面</span>
+        <span class="val">ICNT86 · I2C1（0x48）</span>
+      </div>
+      <div class="stat-pill">
+        <span class="label">示範功能</span>
+        <span class="val">互動電子價籤（觸控 + 3 鍵）</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: ARCHITECTURE & HARDWARE -->
+  <section class="block" id="hardware">
+    <h2><span class="sec-num">1</span>硬體接線與腳位總覽</h2>
+    <p class="sec-sub">範例程式把整塊開發板拆成「電子紙（SPI）」、「電容觸控（I2C）」與「實體按鍵（GPIO）」三條獨立通道。</p>
+
+    <div class="svg-box">
+      <svg viewBox="0 0 920 310" width="920" height="310" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Microsoft JhengHei, sans-serif">
+        <!-- Pico Box -->
+        <rect x="20" y="30" width="240" height="250" rx="14" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+        <text x="140" y="60" text-anchor="middle" fill="#fff" font-size="16" font-weight="700">Raspberry Pi Pico / 2 W</text>
+        <text x="140" y="80" text-anchor="middle" fill="#94a3b8" font-size="12">MicroPython (machine 模組)</text>
+
+        <!-- Pin labels inside Pico -->
+        <rect x="38" y="96" width="204" height="58" rx="8" fill="#1e3a5f"/>
+        <text x="50" y="116" fill="#93c5fd" font-size="12" font-weight="700">SPI1 通道（顯示用）</text>
+        <text x="50" y="134" fill="#e2e8f0" font-size="11.5">GP10(CLK) GP11(DIN) GP9(CS)</text>
+        <text x="50" y="148" fill="#e2e8f0" font-size="11.5">GP8(DC) GP12(RST) GP13(BUSY)</text>
+
+        <rect x="38" y="164" width="204" height="48" rx="8" fill="#134e4a"/>
+        <text x="50" y="183" fill="#5eead4" font-size="12" font-weight="700">I2C1 通道（觸控用 · 0x48）</text>
+        <text x="50" y="201" fill="#e2e8f0" font-size="11.5">GP6(SDA) GP7(SCL) GP16(TRST) GP17(INT)</text>
+
+        <rect x="38" y="222" width="204" height="44" rx="8" fill="#4c1d95"/>
+        <text x="50" y="241" fill="#ddd6fe" font-size="12" font-weight="700">實體按鍵（內建上拉 PULL_UP）</text>
+        <text x="50" y="257" fill="#e2e8f0" font-size="11.5">GP2(KEY0)  GP3(KEY1)  GP15(KEY2)</text>
+
+        <!-- Arrows -->
+        <line x1="260" y1="125" x2="380" y2="95" stroke="#2563eb" stroke-width="3" marker-end="url(#arrowBlue)"/>
+        <text x="320" y="96" text-anchor="middle" fill="#2563eb" font-size="12" font-weight="700">SPI 4MHz</text>
+
+        <line x1="260" y1="188" x2="380" y2="188" stroke="#0d9488" stroke-width="3" marker-end="url(#arrowTeal)"/>
+        <text x="320" y="178" text-anchor="middle" fill="#0d9488" font-size="12" font-weight="700">I2C 100kHz</text>
+
+        <line x1="260" y1="244" x2="380" y2="255" stroke="#7c3aed" stroke-width="3" marker-end="url(#arrowViolet)"/>
+        <text x="320" y="266" text-anchor="middle" fill="#7c3aed" font-size="12" font-weight="700">低電位觸發</text>
+
+        <!-- Target 1: EPD -->
+        <rect x="385" y="30" width="510" height="106" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
+        <text x="405" y="56" fill="#1e3a8a" font-size="15" font-weight="700">2.9 吋電子紙面板（SSD1680 控制器 · 128×296）</text>
+        <text x="405" y="78" fill="#1e293b" font-size="12.5">• 只寫不讀（DIN 單向送指令與點陣圖），DC=0 送指令、DC=1 送資料</text>
+        <text x="405" y="98" fill="#1e293b" font-size="12.5">• BUSY=1 表示墨水粒子正在翻轉，程式必須等 BUSY=0 才能送下一道指令</text>
+        <text x="405" y="118" fill="#1e293b" font-size="12.5">• 內部有兩塊 RAM：0x24（新畫面）與 0x26（舊畫面，供局部刷新比對差異）</text>
+
+        <!-- Target 2: Touch -->
+        <rect x="385" y="148" width="510" height="76" rx="12" fill="#f0fdfa" stroke="#5eead4" stroke-width="2"/>
+        <text x="405" y="173" fill="#115e59" font-size="15" font-weight="700">ICNT86 電容觸控晶片（最多 5 點觸控）</text>
+        <text x="405" y="195" fill="#1e293b" font-size="12.5">• 手指碰觸時將 INT(GP17) 拉低（0）→ 主程式讀 0x1001 取得點數，再讀 0x1002 座標</text>
+        <text x="405" y="213" fill="#1e293b" font-size="12.5">• 讀完必須把 0x1001 寫回 0x00，晶片才會準備下一筆資料</text>
+
+        <!-- Target 3: Keys -->
+        <rect x="385" y="236" width="510" height="48" rx="12" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="2"/>
+        <text x="405" y="264" fill="#5b21b6" font-size="13.5" font-weight="700">KEY0 (Select) · KEY1 (Display 全刷) · KEY2 (Adjust 數值+1)</text>
+
+        <defs>
+          <marker id="arrowBlue" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#2563eb"/></marker>
+          <marker id="arrowTeal" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#0d9488"/></marker>
+          <marker id="arrowViolet" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#7c3aed"/></marker>
+        </defs>
+      </svg>
+    </div>
+
+    <div class="callout warn">
+      <strong>關鍵細節：為什麼 <code>self.dc_pin = Pin(8, Pin.OUT)</code> 一定要寫在 <code>SPI(1)</code> 初始化之後？（第 154–156 行）</strong>
+      在 Pico / Pico 2 W 上，<code>SPI(1)</code> 預設會佔用 <code>GP8(MISO)</code>、<code>GP10(SCK)</code>、<code>GP11(MOSI)</code>。
+      但這塊電子紙不需要從螢幕讀資料（不用 MISO），反而把 <code>GP8</code> 拿來當 <strong>DC（資料/指令切換腳）</strong>。
+      所以程式必須先執行 <code>SPI(1)</code>，再把 <code>GP8</code> 重新設成 <code>Pin.OUT</code> 把腳位搶回來！順序顛倒的話電子紙會完全沒畫面。
+    </div>
+  </section>
+
+  <!-- SECTION 2: 4 CORE CLASSES -->
+  <section class="block" id="modules">
+    <h2><span class="sec-num">2</span>四大核心模組拆解</h2>
+    <p class="sec-sub">這 738 行程式看似很長，其實結構非常乾淨——前 125 行是電子紙波形查表（數字陣列），中間是 4 個類別，最後 150 行才是價籤主程式。</p>
+
+    <div class="grid-4">
+      <div class="card">
+        <h3>1. <code>config</code> <span class="line-tag">L141–L190</span></h3>
+        <p style="font-size:0.9rem;margin:0 0 8px;"><strong>硬體翻譯官</strong>：把底層 <code>Pin</code>、<code>SPI</code>、<code>I2C</code> 包裝成好懂的函式。</p>
+        <ul style="margin:0;padding-left:18px;font-size:0.86rem;color:#475569;">
+          <li><code>digital_write(pin, val)</code> → 就是呼叫 <code>pin.value(val)</code></li>
+          <li><code>spi_writebyte(data)</code> → 送位元組到電子紙</li>
+          <li><code>i2c_readbyte(reg, len)</code> → 送 2-byte 暫存器位址再讀回資料</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>2. <code>EPD_2in9</code> <span class="line-tag teal">L192–L501</span></h3>
+        <p style="font-size:0.9rem;margin:0 0 8px;"><strong>電子紙驅動 + 畫布</strong>：管理記憶體緩衝區並控制墨水刷新。</p>
+        <ul style="margin:0;padding-left:18px;font-size:0.86rem;color:#475569;">
+          <li><code>buffer</code>：4,736 bytes（128×296÷8）黑白畫布</li>
+          <li><code>image1Gray_Portrait</code>：畫文字、框線用的 <code>FrameBuffer</code></li>
+          <li>提供全刷、局刷、4 灰階三種刷新函式</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>3. <code>ICNT_Development</code> <span class="line-tag violet">L503–L512</span></h3>
+        <p style="font-size:0.9rem;margin:0 0 8px;"><strong>觸控資料袋</strong>：純粹用來存觸控狀態與 5 組座標的結構。</p>
+        <ul style="margin:0;padding-left:18px;font-size:0.86rem;color:#475569;">
+          <li>主程式建了兩份：<code>icnt_dev</code>（最新）與 <code>icnt_old</code>（前一次）</li>
+          <li>比對兩者座標是否相同，避免手指停著沒動時一直重刷螢幕</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>4. <code>ICNT86</code> <span class="line-tag amber">L515–L580</span></h3>
+        <p style="font-size:0.9rem;margin:0 0 8px;"><strong>觸控晶片驅動</strong>：負責 Reset、讀版本號、掃描手指座標。</p>
+        <ul style="margin:0;padding-left:18px;font-size:0.86rem;color:#475569;">
+          <li><code>ICNT_Init()</code>：重置觸控晶片並印出版本</li>
+          <li><code>ICNT_Scan()</code>：讀 <code>0x1001</code> 與 <code>0x1002</code>，並將橫向原始座標旋轉 90° 成直向座標</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3 style="margin:22px 0 10px;font-size:1.08rem;color:var(--navy);">核心觀念：電子紙的四種刷新函式差在哪？</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>函式名稱</th>
+            <th>行號</th>
+            <th>寫入哪塊 RAM</th>
+            <th>特性與使用時機</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>display(image)</code></td>
+            <td>L363–L370</td>
+            <td>只寫 <code>0x24</code></td>
+            <td>標準全刷（會閃爍黑白約 2 秒），畫面乾淨無殘影。</td>
+          </tr>
+          <tr>
+            <td><code>display_Base(image)</code></td>
+            <td>L372–L381</td>
+            <td>同時寫 <code>0x24</code> 與 <code>0x26</code></td>
+            <td><strong>局刷前必呼叫的基準全刷！</strong>因為局部刷新會拿「新圖 0x24」與「舊圖 0x26」比對，若沒先同步兩邊，之後局刷會出現殘影錯亂。</td>
+          </tr>
+          <tr>
+            <td><code>display_Partial(image)</code></td>
+            <td>L383–L418</td>
+            <td>載入 <code>WF_PARTIAL_2IN9</code> 後寫 <code>0x24</code></td>
+            <td><strong>快速局部刷新（約 0.3 秒，不閃全屏）</strong>。價籤切換游標 <code>^</code> 或改數字時就是呼叫它。</td>
+          </tr>
+          <tr>
+            <td><code>display_4Gray(image)</code></td>
+            <td>L421–L487</td>
+            <td>拆成兩張 1-bit 圖寫 <code>0x24</code> + <code>0x26</code></td>
+            <td>4 階灰階顯示（黑、深灰、淺灰、白），需搭配 <code>init_4Gray()</code> 與 <code>Gray4</code> 波形表，原檔中預設註解停用。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout tip">
+      <strong>為什麼 <code>FrameBuffer</code> 裡「白是 <code>0xff</code>、黑是 <code>0x00</code>」？</strong>
+      在這塊電子紙中，每個像素只佔 <strong>1 個 bit</strong>：<code>1</code> 代表白色、<code>0</code> 代表黑色。
+      128 × 296 個像素共需要 <code>128 × 296 ÷ 8 = 4,736 bytes</code>。呼叫 <code>epd.image1Gray_Portrait.fill(0xff)</code> 就是把這 4,736 個位元組全部填滿二進位 <code>11111111</code>（整張紙變白），再把文字和框線的位置寫成 <code>0</code>（黑色）。
+    </div>
+  </section>
+
+  <!-- SECTION 3: INTERACTIVE UI SIMULATOR -->
+  <section class="block" id="ui-sim">
+    <h2><span class="sec-num">3</span>畫面配置與觸控熱區（互動模擬）</h2>
+    <p class="sec-sub">直接點擊下方模擬電子紙上的按鈕或底下的 KEY0~KEY2，觀察範例程式第 633–735 行實際做了什麼事！</p>
+
+    <div class="sim-layout">
+      <div class="epaper-bezel">
+        <div class="epaper-screen" id="simScreen">
+          <svg id="epdSvg" viewBox="0 0 128 296" width="224" height="518" xmlns="http://www.w3.org/2000/svg" font-family="Consolas, monospace">
+            <!-- Background -->
+            <rect x="0" y="0" width="128" height="296" fill="#f3f4f0"/>
+
+            <!-- Top buttons (hidden when Show/Hied toggled) -->
+            <g id="uiTopGroup">
+              <!-- Select button: rect(5, 10, 51, 14) -->
+              <g class="sim-btn" data-action="select" style="cursor:pointer;">
+                <rect x="5" y="10" width="51" height="14" fill="transparent" stroke="#111" stroke-width="1"/>
+                <text x="7" y="20" font-size="8" fill="#111">Select</text>
+              </g>
+              <!-- Adjust button: rect(72, 10, 51, 14) -->
+              <g class="sim-btn" data-action="adjust" style="cursor:pointer;">
+                <rect x="72" y="10" width="51" height="14" fill="transparent" stroke="#111" stroke-width="1"/>
+                <text x="74" y="20" font-size="8" fill="#111">Adjust</text>
+              </g>
+            </g>
+
+            <!-- Center text -->
+            <text x="10" y="58" font-size="8.5" fill="#111">On Sale!!!</text>
+            <text x="10" y="83" font-size="8.5" fill="#111">Discount %30</text>
+            <text x="10" y="108" font-size="8.5" fill="#111">Price:</text>
+            <text id="simPrice" x="66" y="108" font-size="8.5" fill="#111">$19.89</text>
+            <!-- Caret ^ cursor -->
+            <text id="simCaret" x="74" y="123" font-size="8.5" fill="#111" opacity="0">^</text>
+
+            <!-- Decorative stripes L650-L653 -->
+            <g fill="#111">
+              <rect x="60" y="135" width="50" height="5"/>
+              <rect x="60" y="145" width="50" height="5"/>
+              <rect x="60" y="155" width="50" height="5"/>
+              <rect x="60" y="165" width="50" height="5"/>
+              <rect x="60" y="175" width="50" height="5"/>
+
+              <rect x="10" y="185" width="5" height="50"/>
+              <rect x="20" y="185" width="5" height="50"/>
+              <rect x="30" y="185" width="5" height="50"/>
+              <rect x="40" y="185" width="5" height="50"/>
+              <rect x="50" y="185" width="5" height="50"/>
+            </g>
+
+            <!-- Bottom buttons -->
+            <g id="uiBottomGroup">
+              <!-- Display button: rect(30, 240, 66, 18) -->
+              <g class="sim-btn" data-action="display" style="cursor:pointer;">
+                <rect x="30" y="240" width="66" height="18" fill="transparent" stroke="#111" stroke-width="1"/>
+                <!-- Actual hitbox bug highlight -->
+                <rect x="30" y="240" width="36" height="18" fill="rgba(220,38,38,0.12)" stroke="none"/>
+                <text x="35" y="252" font-size="8.5" fill="#111">Display</text>
+              </g>
+              <!-- Show/Hied button: rect(21, 270, 82, 18) -->
+              <g class="sim-btn" data-action="hide" style="cursor:pointer;">
+                <rect x="21" y="270" width="82" height="18" fill="transparent" stroke="#111" stroke-width="1"/>
+                <text x="26" y="282" font-size="8.5" fill="#111">Show/Hied</text>
+              </g>
+            </g>
+            <!-- Invisible hitbox for Show/Hied even when hidden (matching original code L713!) -->
+            <rect class="sim-btn" data-action="hide" x="21" y="270" width="82" height="18" fill="transparent" style="cursor:pointer;"/>
+          </svg>
+        </div>
+
+        <div class="epaper-keys">
+          <button type="button" onclick="simAction('select', 'KEY0')">KEY0<br/>Select</button>
+          <button type="button" onclick="simAction('display', 'KEY1')">KEY1<br/>Display</button>
+          <button type="button" onclick="simAction('adjust', 'KEY2')">KEY2<br/>Adjust</button>
+        </div>
+      </div>
+
+      <div class="sim-info-panel">
+        <div class="card">
+          <h3>四個互動區域對照表 <span class="line-tag">L634–L734</span></h3>
+          <div class="table-wrap" style="margin:6px 0 0;">
+            <table>
+              <thead>
+                <tr>
+                  <th>按鈕 / 實體鍵</th>
+                  <th>觸控判斷範圍 (X, Y)</th>
+                  <th>動作與刷新旗標</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Select</strong> / KEY0</td>
+                  <td><code>X: 5..61</code>, <code>Y: 10..24</code></td>
+                  <td><code>NumSelect</code> 在 1~4 循環，移動價格下方的 <code>^</code> 指標，設 <code>ReFlag = 1</code>（局刷）。</td>
+                </tr>
+                <tr>
+                  <td><strong>Adjust</strong> / KEY2</td>
+                  <td><code>X: 72..123</code>, <code>Y: 10..24</code></td>
+                  <td>將游標所指的那位數（跳過小數點 <code>.</code>）加 1（<code>9 → 0</code>），設 <code>ReFlag = 1</code>（局刷）。</td>
+                </tr>
+                <tr>
+                  <td><strong>Display</strong> / KEY1</td>
+                  <td><code>X: 30..66</code>, <code>Y: 240..258</code><br/><span style="color:#dc2626;font-size:0.8rem;">（原碼右界寫錯成 66，粉紅區才按得到）</span></td>
+                  <td>消掉 <code>^</code> 並重繪最終價格，設 <code>SelfFlag = 1</code>（全刷清除殘影）。</td>
+                </tr>
+                <tr>
+                  <td><strong>Show/Hied</strong>（原廠拼字）</td>
+                  <td><code>X: 21..103</code>, <code>Y: 270..288</code></td>
+                  <td>交替隱藏 / 顯示上下四個按鈕框（只留下特價資訊），設 <code>SelfFlag = 1</code>（全刷）。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>模擬狀態監看（對應程式變數）</h3>
+          <p style="margin:0 0 8px;font-size:0.9rem;">
+            <code>buf</code> = <strong id="varBuf">['$', '1', '9', '.', '8', '9']</strong> ｜
+            <code>NumSelect</code> = <strong id="varSel">1</strong> ｜
+            <code>isHide</code> = <strong id="varHide">0</strong>
+          </p>
+          <div class="sim-console" id="simConsole">
+            <div class="dim"># 點擊左側電子紙按鈕或 KEY0~KEY2 試試看...</div>
+          </div>
+        </div>
+
+        <div class="callout">
+          <strong>座標為何在 <code>ICNT_Scan()</code> 裡要做 <code>X = 127 - raw_y</code>？（第 574–575 行）</strong>
+          ICNT86 觸控面板硬體出廠是<strong>橫向座標</strong>（寬 0~295、高 0~127），而這支範例把電子紙當成<strong>直向</strong>（寬 0~127、高 0~295）使用，所以必須透過 <code>X = 127 - raw_y</code> 與 <code>Y = raw_x</code> 順時針旋轉 90° 才能和畫面按鈕對齊。
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 4: EXECUTION FLOW -->
+  <section class="block" id="flow">
+    <h2><span class="sec-num">4</span>主程式與 <code>while(1)</code> 執行流程</h2>
+    <p class="sec-sub">理解程式如何透過 <code>ReFlag</code>（局刷旗標）與 <code>SelfFlag</code>（全刷旗標）把「改畫面」和「推上電子紙」分開。</p>
+
+    <div class="svg-box">
+      <svg viewBox="0 0 920 230" width="920" height="230" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Microsoft JhengHei, sans-serif">
+        <!-- Step 1 -->
+        <rect x="10" y="25" width="155" height="72" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+        <text x="87" y="52" text-anchor="middle" fill="#1e3a8a" font-size="13" font-weight="700">1. 建立物件</text>
+        <text x="87" y="72" text-anchor="middle" fill="#1e293b" font-size="11">epd, tp, icnt_dev</text>
+        <text x="87" y="87" text-anchor="middle" fill="#64748b" font-size="10.5">L587–L590</text>
+
+        <line x1="165" y1="61" x2="195" y2="61" stroke="#475569" stroke-width="2" marker-end="url(#arrGray)"/>
+
+        <!-- Step 2 -->
+        <rect x="198" y="25" width="160" height="72" rx="10" fill="#ccfbf1" stroke="#0d9488" stroke-width="2"/>
+        <text x="278" y="52" text-anchor="middle" fill="#115e59" font-size="13" font-weight="700">2. 硬體初始化</text>
+        <text x="278" y="72" text-anchor="middle" fill="#1e293b" font-size="11">epd.init() + tp.ICNT_Init()</text>
+        <text x="278" y="87" text-anchor="middle" fill="#64748b" font-size="10.5">L627–L628</text>
+
+        <line x1="358" y1="61" x2="388" y2="61" stroke="#475569" stroke-width="2" marker-end="url(#arrGray)"/>
+
+        <!-- Step 3 -->
+        <rect x="391" y="25" width="175" height="72" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+        <text x="478" y="52" text-anchor="middle" fill="#92400e" font-size="13" font-weight="700">3. 繪製初始基準畫面</text>
+        <text x="478" y="72" text-anchor="middle" fill="#1e293b" font-size="11">畫完 UI → display_Base()</text>
+        <text x="478" y="87" text-anchor="middle" fill="#64748b" font-size="10.5">L633–L655</text>
+
+        <line x1="566" y1="61" x2="596" y2="61" stroke="#475569" stroke-width="2" marker-end="url(#arrGray)"/>
+
+        <!-- Loop container -->
+        <rect x="598" y="12" width="312" height="206" rx="14" fill="#f8fafc" stroke="#7c3aed" stroke-width="2" stroke-dasharray="6,4"/>
+        <text x="754" y="34" text-anchor="middle" fill="#5b21b6" font-size="13" font-weight="700">4. while(1) 無窮主迴圈（L657–L735）</text>
+
+        <rect x="614" y="46" width="280" height="36" rx="7" fill="#ede9fe" stroke="#8b5cf6"/>
+        <text x="754" y="69" text-anchor="middle" fill="#4c1d95" font-size="11.5" font-weight="600">A. 若 ReFlag=1 局刷 / SelfFlag=1 全刷</text>
+
+        <rect x="614" y="92" width="280" height="36" rx="7" fill="#fff" stroke="#cbd5e1"/>
+        <text x="754" y="115" text-anchor="middle" fill="#1e293b" font-size="11.5">B. 掃描觸控 (ICNT_Scan) 與按鍵 (get_key)</text>
+
+        <rect x="614" y="138" width="280" height="30" rx="7" fill="#fff" stroke="#cbd5e1"/>
+        <text x="754" y="157" text-anchor="middle" fill="#64748b" font-size="11">C. 無按鍵且座標未變？→ continue 跳過</text>
+
+        <rect x="614" y="176" width="280" height="32" rx="7" fill="#dcfce7" stroke="#16a34a"/>
+        <text x="754" y="196" text-anchor="middle" fill="#166534" font-size="11.5" font-weight="600">D. 命中按鈕 → 改 FrameBuffer + 立旗標</text>
+
+        <!-- Note underneath left side -->
+        <rect x="10" y="122" width="556" height="94" rx="10" fill="#f1f5f9" stroke="#cbd5e1"/>
+        <text x="26" y="146" fill="#0f172a" font-size="13" font-weight="700">為什麼要先改 FrameBuffer，下一圈才刷新？</text>
+        <text x="26" y="168" fill="#334155" font-size="12">1. 所有 <code>.text()</code>、<code>.rect()</code>、<code>.fill_rect()</code> 都只修改 Pico 記憶體裡的 <code>epd.buffer</code>（微秒級）。</text>
+        <text x="26" y="188" fill="#334155" font-size="12">2. 修改完畢立起 <code>ReFlag=1</code>（局刷）或 <code>SelfFlag=1</code>（全刷），繞回迴圈開頭統一送進電子紙。</text>
+        <text x="26" y="206" fill="#334155" font-size="12">3. 這樣即使同一次觸控修改了多塊區域，也只會刷新一次螢幕！</text>
+
+        <defs>
+          <marker id="arrGray" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#475569"/></marker>
+        </defs>
+      </svg>
+    </div>
+  </section>
+
+  <!-- SECTION 5: KNOWN BUGS & IMPROVEMENTS -->
+  <section class="block" id="bugs">
+    <h2><span class="sec-num">5</span>原廠範例的 5 個已知坑與效能瓶頸</h2>
+    <p class="sec-sub">讀這支範例或拿它當基礎改寫新功能（例如手寫板）時，這五處一定要特別留意：</p>
+
+    <div class="callout danger">
+      <strong><span class="badge-bug">BUG 1 · 必現</span>第 588–590 行被註解掉，造成第 628 行 <code>NameError: name 'tp' isn't defined</code></strong>
+      原廠後來補加 4 灰階展示程式碼時，將 <code>tp = ICNT86()</code>、<code>icnt_dev = ICNT_Development()</code>、<code>icnt_old = ICNT_Development()</code> 註解掉卻忘記復原。執行前必須先取消這三行註解。
+    </div>
+
+    <div class="callout warn">
+      <strong><span class="badge-bug">BUG 2</span>第 500 行 <code>sleep()</code> 漏寫 <code>.config</code></strong>
+      第 500 行寫成 <code>self.module_exit()</code>，但 <code>module_exit()</code> 定義在 <code>config</code> 類別裡，正確應為 <code>self.config.module_exit()</code>（原本沒報錯只是因為範例主程式沒呼叫到 <code>epd.sleep()</code>）。
+    </div>
+
+    <div class="callout warn">
+      <strong><span class="badge-bug">BUG 3</span>第 691 行 <code>Display</code> 按鈕熱區只剩左半邊</strong>
+      第 639 行畫的方框是 <code>rect(30, 240, 66, 18)</code>（左 30、寬 66 → 右界為 <strong>96</strong>），但第 691 行把寬度 66 當成了右邊界（<code>X &lt; 66</code>），導致按「Display」字的右半邊沒反應。
+    </div>
+
+    <div class="callout warn">
+      <strong><span class="badge-bug">BUG 4</span>重複初始化硬體 + 第 631 行中斷註解寫法錯誤</strong>
+      <code>EPD_2in9()</code> 和 <code>ICNT86()</code> 各自建立了一個 <code>config(0x48)</code>，造成 SPI 與 I2C 被初始化兩次；另外第 631 行註解裡的 <code>int_pin.irq(pthread_irq(), Pin.IRQ_FALLING)</code> 多了括號 <code>()</code>（會立即呼叫而非註冊回呼），且 MicroPython 中斷函式必須接收 1 個 <code>pin</code> 參數。
+    </div>
+
+    <div class="callout">
+      <strong><span class="badge-perf">效能瓶頸</span>逐 Byte 傳 SPI + 阻塞式 <code>ReadBusy()</code>（為何手寫板必須改寫）</strong>
+      原範例第 416 行用 Python <code>for</code> 迴圈跑 4,736 次 <code>send_data(image[i])</code>，每次都建陣列與拉 CS 腳，光傳圖就花 150~300 ms；加上 <code>TurnOnDisplay_Partial()</code> 死等 <code>ReadBusy()</code> 約 300 ms，期間完全讀不到手指移動。改寫成手寫板（<code>Pico_ePaper_Handwriting.py</code>）時，改成<strong>整塊 <code>spi.write(buf)</code>（&lt;10 ms）＋ 非阻塞局刷</strong>就能徹底解決！
+    </div>
+  </section>
+
+  <!-- SECTION 6: CODE WALKTHROUGH -->
+  <section class="block" id="walkthrough">
+    <h2><span class="sec-num">6</span>逐段原始碼導讀（點開檢視重點）</h2>
+    <p class="sec-sub">按照 <code>Pico_CapTouch_ePaper_Test_2in9.py</code> 由上而下的順序拆成 7 個段落，點選標題即可展開白話說明與關鍵程式碼。</p>
+
+    <div class="acc-item open">
+      <button class="acc-header" type="button">
+        <span>段落 1：模組匯入、螢幕尺寸、LUT 波形表與腳位定義 <span class="line-tag">L30–L139</span></span>
+        <span class="acc-arrow">▶</span>
+      </button>
+      <div class="acc-body">
+        <p>一開始匯入 <code>machine</code>（硬體腳位/SPI/I2C）、<code>framebuf</code>（記憶體繪圖庫）與 <code>utime</code>（延遲計時），接著定義四張 159-byte 的波形查找表（LUT）與所有 GPIO 編號。</p>
+        <pre class="code-block"><span class="kw">from</span> machine <span class="kw">import</span> Pin, SPI, I2C
+<span class="kw">import</span> framebuf, utime
+
+EPD_WIDTH  = <span class="num">128</span>    <span class="cm"># 面板實體寬度</span>
+EPD_HEIGHT = <span class="num">296</span>    <span class="cm"># 面板實體高度</span>
+
+<span class="cm"># WF_PARTIAL_2IN9 / WF_PARTIAL_2IN9_Wait : 局部刷新用波形表（不閃全黑）</span>
+<span class="cm"># WS_20_30 / Gray4                       : 4 灰階用波形表</span>
+
+RST_PIN, DC_PIN, CS_PIN, BUSY_PIN = <span class="num">12</span>, <span class="num">8</span>, <span class="num">9</span>, <span class="num">13</span>
+TRST, INT = <span class="num">16</span>, <span class="num">17</span>
+KEY0, KEY1, KEY2 = <span class="num">2</span>, <span class="num">3</span>, <span class="num">15</span></pre>
+        <p style="margin:0;font-size:0.9rem;color:#475569;"><strong>理解重點：</strong>LUT（Look-Up Table）告訴電子紙驅動晶片「要讓黑粒子浮上來、白粒子沉下去，正負電壓要各打幾毫秒」。不同刷新模式需要不同 LUT。</p>
+      </div>
+    </div>
+
+    <div class="acc-item">
+      <button class="acc-header" type="button">
+        <span>段落 2：<code>class config</code> — GPIO、SPI、I2C 底層封裝 <span class="line-tag">L141–L190</span></span>
+        <span class="acc-arrow">▶</span>
+      </button>
+      <div class="acc-body">
+        <p>把所有腳位初始化集中在 <code>__init__</code>，並提供統一的讀寫方法給後面的電子紙與觸控類別呼叫。</p>
+        <pre class="code-block"><span class="kw">self</span>.key0 = Pin(KEY0, Pin.IN, Pin.PULL_UP)   <span class="cm"># 沒按讀到 1，按下接地讀到 0</span>
+<span class="kw">self</span>.spi = SPI(<span class="num">1</span>)
+<span class="kw">self</span>.spi.init(baudrate=<span class="num">4000_000</span>)
+<span class="kw">self</span>.dc_pin = Pin(DC_PIN, Pin.OUT)         <span class="cm"># 必須在 SPI(1) 之後把 GP8 搶回當輸出！</span>
+<span class="kw">self</span>.i2c = I2C(<span class="num">1</span>, scl=Pin(<span class="num">7</span>), sda=Pin(<span class="num">6</span>), freq=<span class="num">100_000</span>)
+
+<span class="kw">def</span> <span class="fn">i2c_readbyte</span>(<span class="kw">self</span>, reg, len):
+    <span class="kw">self</span>.i2c_write(reg)                    <span class="cm"># 先送 16-bit 暫存器位址 (高byte, 低byte)</span>
+    rbuf = bytearray(len)
+    <span class="kw">self</span>.i2c.readfrom_into(<span class="kw">self</span>.address, rbuf)
+    <span class="kw">return</span> rbuf</pre>
+      </div>
+    </div>
+
+    <div class="acc-item">
+      <button class="acc-header" type="button">
+        <span>段落 3：<code>class EPD_2in9</code> 前半 — 畫布建立、指令傳送與初始化 <span class="line-tag teal">L192–L361</span></span>
+        <span class="acc-arrow">▶</span>
+      </button>
+      <div class="acc-body">
+        <p>建立黑白（<code>buffer</code>，4,736 bytes）與四灰階（<code>buffer_4Gray</code>，9,472 bytes）兩塊記憶體畫布，並透過 <code>send_command</code>（拉低 DC）與 <code>send_data</code>（拉高 DC）設定 SSD1680 暫存器。</p>
+        <pre class="code-block"><span class="kw">self</span>.buffer = bytearray(<span class="kw">self</span>.height * <span class="kw">self</span>.width // <span class="num">8</span>)
+<span class="kw">self</span>.image1Gray_Portrait = framebuf.FrameBuffer(
+    <span class="kw">self</span>.buffer, <span class="kw">self</span>.width, <span class="kw">self</span>.height, framebuf.MONO_HLSB
+)
+
+<span class="kw">def</span> <span class="fn">init</span>(<span class="kw">self</span>):
+    <span class="kw">self</span>.reset()                 <span class="cm"># 硬體復位 RST</span>
+    <span class="kw">self</span>.send_command(<span class="num">0x12</span>)      <span class="cm"># 軟體復位 SWRESET</span>
+    <span class="kw">self</span>.send_command(<span class="num">0x01</span>)      <span class="cm"># 設定掃描門數 296 (0x0127)</span>
+    <span class="kw">self</span>.send_command(<span class="num">0x11</span>)      <span class="cm"># 資料寫入方向 0x03 (X遞增, Y遞增)</span>
+    <span class="kw">self</span>.SetWindow(<span class="num">0</span>, <span class="num">0</span>, <span class="num">127</span>, <span class="num">295</span>)
+    <span class="kw">self</span>.SetCursor(<span class="num">0</span>, <span class="num">0</span>)</pre>
+      </div>
+    </div>
+
+    <div class="acc-item">
+      <button class="acc-header" type="button">
+        <span>段落 4：<code>class EPD_2in9</code> 後半 — 全刷、基準刷、局刷與 4 灰階 <span class="line-tag teal">L363–L501</span></span>
+        <span class="acc-arrow">▶</span>
+      </button>
+      <div class="acc-body">
+        <p>這段負責把記憶體裡的 <code>buffer</code> 送進電子紙 RAM 並點亮刷新：</p>
+        <ul style="font-size:0.9rem;">
+          <li><code>display_Base()</code>：把同一份圖寫入 <code>0x24</code> 與 <code>0x26</code>，再送 <code>0x22 0xF7</code> + <code>0x20</code> 觸發全刷。</li>
+          <li><code>display_Partial()</code>：短脈衝喚醒 → 送 <code>WF_PARTIAL_2IN9</code>（<code>0x32</code>）→ 送 <code>0x37</code> 開啟 Ping-Pong 差分局刷 → <code>0x22 0xC0</code> 開啟時脈與類比電源 → 寫 <code>0x24</code> → 送 <code>0x22 0x0F</code> + <code>0x20</code> 觸發快速局刷。</li>
+          <li><code>display_4Gray()</code>：將每個 2-bit 灰階像素拆成兩個平面分別寫入 <code>0x24</code> 與 <code>0x26</code>，以 <code>0x22 0xC7</code> 驅動四階灰階。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="acc-item">
+      <button class="acc-header" type="button">
+        <span>段落 5：<code>class ICNT_Development</code> 與 <code>class ICNT86</code> 觸控驅動 <span class="line-tag amber">L503–L580</span></span>
+        <span class="acc-arrow">▶</span>
+      </button>
+      <div class="acc-body">
+        <p>每次 <code>ICNT_Dev.Touch == 1</code> 時，<code>ICNT_Scan()</code> 透過 I2C 讀取觸控封包並完成座標換算：</p>
+        <pre class="code-block">buf = <span class="kw">self</span>.ICNT_Read(<span class="num">0x1001</span>, <span class="num">1</span>)           <span class="cm"># 讀有幾根手指觸碰 (1~5)</span>
+buf = <span class="kw">self</span>.ICNT_Read(<span class="num">0x1002</span>, count * <span class="num">7</span>)   <span class="cm"># 每根手指佔 7 bytes</span>
+<span class="kw">self</span>.ICNT_Write(<span class="num">0x1001</span>, <span class="num">0x00</span>)             <span class="cm"># 必做：清零狀態暫存器</span>
+
+<span class="cm"># 封包格式：[ID, X_low, X_high, Y_low, Y_high, Pressure, EventID]</span>
+<span class="cm"># 原生橫向轉直向：</span>
+ICNT_Dev.X[i] = <span class="num">127</span> - ((buf[<span class="num">4</span> + <span class="num">7</span>*i] &lt;&lt; <span class="num">8</span>) + buf[<span class="num">3</span> + <span class="num">7</span>*i])
+ICNT_Dev.Y[i] = (buf[<span class="num">2</span> + <span class="num">7</span>*i] &lt;&lt; <span class="num">8</span>) + buf[<span class="num">1</span> + <span class="num">7</span>*i]</pre>
+      </div>
+    </div>
+
+    <div class="acc-item">
+      <button class="acc-header" type="button">
+        <span>段落 6：全域初始化與首頁價籤繪製 <span class="line-tag violet">L583–L655</span></span>
+        <span class="acc-arrow">▶</span>
+      </button>
+      <div class="acc-body">
+        <p>建立物件、定義 <code>pthread_irq()</code>（輪詢 <code>INT</code> 腳位）與 <code>get_key()</code>（讀取三顆實體鍵），初始化硬體後把首頁價籤畫面全部畫進 <code>epd.image1Gray_Portrait</code>，最後呼叫 <code>epd.display_Base(epd.buffer)</code> 顯示並建立局刷基準。</p>
+        <p style="margin:0;font-size:0.9rem;color:#dc2626;"><strong>注意：</strong>第 588–590 行的 <code>tp</code>、<code>icnt_dev</code>、<code>icnt_old</code> 必須取消註解，第 628 行才不會報 <code>NameError</code>！</p>
+      </div>
+    </div>
+
+    <div class="acc-item">
+      <button class="acc-header" type="button">
+        <span>段落 7：<code>while(1)</code> 事件主迴圈 <span class="line-tag violet">L657–L738</span></span>
+        <span class="acc-arrow">▶</span>
+      </button>
+      <div class="acc-body">
+        <p>不斷輪詢觸控與按鍵，並將字元陣列 <code>buf = ['$', '1', '9', '.', '8', '9']</code> 裡對應位數的 ASCII 碼加 1（<code>chr(ord(buf[temp]) + 1)</code>），再用 <code>fill_rect(..., 0xff)</code> 塗白舊數字、<code>text(..., 0x00)</code> 寫入新數字：</p>
+        <pre class="code-block"><span class="kw">if</span> ReFlag:
+    epd.display_Partial(epd.buffer)   <span class="cm"># 改游標或數字 → 快速局刷</span>
+    ReFlag = <span class="num">0</span>
+<span class="kw">elif</span> SelfFlag:
+    epd.init()
+    epd.display_Base(epd.buffer)      <span class="cm"># Display 或 Show/Hied → 全刷清殘影</span>
+    SelfFlag = <span class="num">0</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Waveshare 2.9" CapTouch e-Paper 範例程式導讀 · 單檔離線版（對應 <code>python/Pico_CapTouch_ePaper_Test_2in9.py</code>）
+  </footer>
+</main>
+
+<script>
+  // Accordion toggle
+  document.querySelectorAll('.acc-header').forEach(btn => {
+    btn.addEventListener('click', () => {
+      btn.parentElement.classList.toggle('open');
+    });
+  });
+
+  // Interactive e-Paper Simulator matching L583-L735
+  const state = {
+    buf: ['$', '1', '9', '.', '8', '9'],
+    numSelect: 1,
+    isHide: 0
+  };
+
+  const simScreen = document.getElementById('simScreen');
+  const simPrice = document.getElementById('simPrice');
+  const simCaret = document.getElementById('simCaret');
+  const uiTop = document.getElementById('uiTopGroup');
+  const uiBottom = document.getElementById('uiBottomGroup');
+  const varBuf = document.getElementById('varBuf');
+  const varSel = document.getElementById('varSel');
+  const varHide = document.getElementById('varHide');
+  const simConsole = document.getElementById('simConsole');
+
+  function logLine(msg) {
+    const div = document.createElement('div');
+    div.textContent = '> ' + msg;
+    simConsole.appendChild(div);
+    simConsole.scrollTop = simConsole.scrollHeight;
+  }
+
+  function flashFull() {
+    simScreen.classList.add('flashing');
+    setTimeout(() => simScreen.classList.remove('flashing'), 140);
+    setTimeout(() => simScreen.classList.add('flashing'), 260);
+    setTimeout(() => simScreen.classList.remove('flashing'), 400);
+  }
+
+  function updateVars() {
+    simPrice.textContent = state.buf.join('');
+    varBuf.textContent = "[" + state.buf.map(c => "'" + c + "'").join(", ") + "]";
+    varSel.textContent = String(state.numSelect);
+    varHide.textContent = String(state.isHide);
+  }
+
+  function simAction(action, source = 'Touch') {
+    if (action === 'select') {
+      state.numSelect += 1;
+      if (state.numSelect > 4) state.numSelect = 1;
+      const caretX = state.numSelect < 3
+        ? 66 + state.numSelect * 8
+        : 66 + (state.numSelect + 1) * 8;
+      simCaret.setAttribute('x', String(caretX));
+      simCaret.setAttribute('opacity', '1');
+      logLine(`[${source}] Numer Select ... (NumSelect=${state.numSelect}, ReFlag=1 局刷)`);
+    } else if (action === 'adjust') {
+      let temp = state.numSelect;
+      if (state.numSelect > 2) temp += 1;
+      if (state.buf[temp] === '9') state.buf[temp] = '0';
+      else state.buf[temp] = String.fromCharCode(state.buf[temp].charCodeAt(0) + 1);
+      logLine(`[${source}] Numer Adjust ... (Price=${state.buf.join('')}, ReFlag=1 局刷)`);
+    } else if (action === 'display') {
+      simCaret.setAttribute('opacity', '0');
+      flashFull();
+      logLine(`[${source}] Display ... (隱藏 ^，SelfFlag=1 全刷清除殘影)`);
+    } else if (action === 'hide') {
+      if (state.isHide % 2 === 1) {
+        uiTop.style.display = 'inline';
+        uiBottom.style.display = 'inline';
+        logLine(`[${source}] Show/Hied → 恢復顯示按鈕 (SelfFlag=1 全刷)`);
+      } else {
+        uiTop.style.display = 'none';
+        uiBottom.style.display = 'none';
+        logLine(`[${source}] Show/Hied → 隱藏按鈕僅保留特價資訊 (SelfFlag=1 全刷)`);
+      }
+      state.isHide += 1;
+      flashFull();
+    }
+    updateVars();
+  }
+
+  document.querySelectorAll('.sim-btn').forEach(el => {
+    el.addEventListener('click', () => simAction(el.dataset.action, 'Touch'));
+  });
+</script>
+</body>
+</html>

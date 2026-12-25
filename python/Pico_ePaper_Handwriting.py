@@ -51,7 +51,7 @@ PIPE_DRAW_MAX_STEPS       = 6           # 每個黑筆跡像素「精準刷新�
                                         #   → 剛畫下 1~2 拍 (45~90 ms) 就浮出，接著自動補強到滿 6 拍
                                         #   → 滿 6 拍立刻鎖定 0 V 停火，絕不過曝變粗！
                                         #   → 抬筆後最後一筆也會自動跑滿 6 拍再停，不會偏淡！
-PIPE_IDLE_WHITE_PULSE     = False       # False=白底 L3 全程 0 V（零閃爍）；True=每拍補微弱白
+PIPE_IDLE_WHITE_PULSE     = True        # True=每拍維持白底 L3 抗 VCOM 偏壓（防止空白處變黑）；False=0V
 
 # --- [4] KEY2 TRAIL 拖曳模式與逐像素局部清除參數（與手寫並行同一條流水線！）---
 TRAIL_TTL_MS              = 2000        # 筆跡存活時間，超過即逐像素進入清除流水線 (ms)
@@ -100,10 +100,9 @@ KEY0_PIN          = 2       # Clear
 KEY1_PIN          = 3       # Normal Draw Mode
 KEY2_PIN          = 15      # Trail Mode
 
-# Display option bytes for command 0x37:
-# Byte 5 = 0x00 disables hardware Ping-Pong so 0x26 is ALWAYS Old RAM and
-# 0x24 is ALWAYS New RAM across every single pipeline tick!
-PIPELINE_OPT_37 = bytes([0x00] * 10)
+# Display option bytes for command 0x37 (proven Waveshare Mode 2 config;
+# fire_pipeline_tick_async explicitly writes both 0x26 and 0x24 before every 0x20)
+PARTIAL_OPT_37 = bytes([0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00])
 
 # Per-pixel 1-byte state machine encoding in pix_state[y_phys * 128 + x_phys]:
 #   0          : ST_IDLE_WHITE      -> (Old=1, New=1) = L3 (0 V Hold)
@@ -647,10 +646,13 @@ class EPD_2in9_Pipeline:
         utime.sleep_us(200)
         self.hw.reset_pin.value(1)
 
-        self._load_lut_with_voltages(WF_PIPELINE_TICK)
+        # Load only 0x32 LUT (keep panel's factory OTP VCOM/voltages like Waveshare partial!)
+        self.send_command(0x32)
+        self.send_data_buf(WF_PIPELINE_TICK)
+        self.wait_busy()
 
         self.send_command(0x37)
-        self.send_data_buf(PIPELINE_OPT_37)
+        self.send_data_buf(PARTIAL_OPT_37)
 
         self.send_command(0x3C)
         self.send_data(0x80)

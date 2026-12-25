@@ -10,13 +10,14 @@
 # * | Speed & Quality Architecture:
 # * |   1. @micropython.viper native ARM transpose (< 0.3 ms) + 16 MHz bulk SPI
 # * |   2. Persistent partial session (0x22 0x0C) + auto idle power-down (0x03)
-# * |   3. Dynamic 3-LUT Engine (< 1 ms LUT swap, no reset):
+# * |   3. Dynamic 4-LUT Engine (< 1 ms LUT swap, no reset):
 # * |        - WF_DRAW_ULTRA    : 4 frames (~110 ms) white->black + 1-frame B->B
 # * |                             auto-darken on previous strokes while writing
 # * |        - WF_DARKEN_FINISH : 1-shot post-stroke darken after 300 ms pause
-# * |        - WF_ERASE_CLEAN   : pixel-level W->B->W mini full-erase ONLY on
-# * |                             expiring L1 (B->W) pixels; white background
-# * |                             (L3) stays 0V with zero full-screen flicker!
+# * |        - WF_ERASE_CLEAN   : pixel-level 1W->2B->10W local deep erase ONLY
+# * |                             on expiring L1 (B->W) pixels (zero bg flash)
+# * |        - WF_WHITE_POLISH  : 1-shot post-erase +6-frame pure White sweep on
+# * |                             L3 (W->W) to eliminate any lingering ghosting!
 # *****************************************************************************
 
 from machine import Pin, SPI, I2C
@@ -35,7 +36,8 @@ TOOLBAR_HEIGHT    = 16      # Top status bar height (Y: 0..15)
 BRUSH_SIZE        = 2       # 2x2 pixel pen thickness
 TRAIL_TTL_MS      = 2000    # Trail lifetime in ms (2.0 seconds)
 MAX_TRAIL_SEGS    = 450     # Safety cap for trail queue
-STROKE_TIMEOUT_MS = 100     # Lift pen if no touch event for > 100 ms
+STROKE_TIMEOUT_MS = 45      # Lift pen if no touch event for > 45 ms
+MAX_STEP_DIST     = 45      # Break stroke if single jump > 45 px (Manhattan)
 DARKEN_DELAY_MS   = 300     # Auto-darken last stroke after 300 ms pause (KEY1)
 KEY_DEBOUNCE_MS   = 200     # Button debounce interval
 IDLE_POWERDOWN_MS = 1200    # Turn off EPD analog/clock after 1.2 s idle
@@ -121,21 +123,48 @@ WF_DARKEN_FINISH = bytes([
     0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x00, 0x00, 0x00,
 ])
 
-# 3) WF_ERASE_CLEAN (13 frames total: Group0 = 2+2+8, Group1 = 1 -> ~320 ms)
+# 3) WF_ERASE_CLEAN (13 frames total: Group0 = 1W + 2B + 9W, Group1 = 1W -> ~315 ms)
+#    SSD1680 Group timing 7-byte layout: [TP_A, TP_B, SR_AB, TP_C, TP_D, SR_CD, RP]
 #    Pixel-level local deep clean:
-#    - L1 (B->W, expiring stroke pixels ONLY): 0x98 = White(2) -> Black(2) -> White(8) + White(1)
-#      Shakes loose stubborn black particles locally and sweeps pure white!
+#    - L1 (B->W, expiring stroke pixels ONLY): 0x98 = White(1) -> Black(2) -> White(9) + White(1)
+#      Shakes loose stubborn black particles locally and finishes with 10 solid frames of White!
 #    - L3 (W->W, untouched white background): 0x00 during Group 0 -> ZERO screen flash!
-#    - L2 (W->B, new strokes drawn during erase): 0x04 = Black(8) + Black(1)
+#    - L2 (W->B, new strokes drawn during erase): 0x04 = Black(9) + Black(1)
 #    - L0 (B->B, surviving strokes): 0x00 during Group 0, +1 frame Black polish in Group 1
 WF_ERASE_CLEAN = bytes([
     0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L0 B->B
-    0x98, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L1 B->W (W->B->W!)
-    0x04, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L2 W->B
+    0x98, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L1 B->W (1W->2B->10W)
+    0x04, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L2 W->B (10B)
     0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L3 W->W (no flash!)
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L4 VCOM
-    0x02, 0x02, 0x08, 0x00, 0x00, 0x00, 0x00,  # Group 0: A=2(W), B=2(B), C=8(W)
+    0x01, 0x02, 0x00, 0x09, 0x00, 0x00, 0x00,  # Group 0: TP_A=1, TP_B=2, SR_AB=0, TP_C=9!
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # Group 1: TP1A = 1 frame polish
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x00, 0x00, 0x00,
+])
+
+# 4) WF_WHITE_POLISH (6 frames total: Group0 = 5W, Group1 = 1W -> ~160 ms)
+#    Fired ONCE automatically right after WF_ERASE_CLEAN finishes (mode switch or
+#    trail disappearance). Sweeps +6 solid frames of pure White onto L3 (W->W)
+#    without touching surviving black strokes (L0=0x00) and with ZERO screen flash,
+#    wiping away any residual gray ghosting completely!
+WF_WHITE_POLISH = bytes([
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L0 B->B (hold)
+    0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L1 B->W
+    0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L2 W->B
+    0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L3 W->W (+6 frames White!)
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L4 VCOM
+    0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # Group 0: TP_A = 5 frames
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # Group 1: TP_A = 1 frame
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -544,6 +573,7 @@ class HandwritingApp:
         self.mode = MODE_DRAW
         self.dirty = False
         self._pending_erase = False     # True -> next refresh uses WF_ERASE_CLEAN
+        self._need_white_polish = False # True -> 1-shot WF_WHITE_POLISH after erase
         self._need_darken = False       # True -> 1-shot WF_DARKEN_FINISH after pen pause
 
         # Stroke, darken & idle tracking
@@ -619,6 +649,7 @@ class HandwritingApp:
         self.trail.clear()
         self.last_pt = None
         self._pending_erase = False
+        self._need_white_polish = False
         self._need_darken = False
         self._refresh_start_ms = None
         self.static_fb.fill(COLOR_WHITE)
@@ -696,6 +727,9 @@ class HandwritingApp:
                     _, sx0, sy0, sx1, sy1 = self.trail[-1]
                     self.trail[-1] = (now_ms, sx0, sy0, sx1, sy1)
                 return
+            # Break stroke on sudden large jump (fast lift & tap without event_id==4)
+            if abs(x - x0) + abs(y - y0) > MAX_STEP_DIST:
+                x0, y0 = x, y
 
         self.last_pt = (x, y)
         self.last_draw_ms = now_ms
@@ -771,9 +805,14 @@ class HandwritingApp:
                         if self._trigger_partial(now_ms, WF_ERASE_CLEAN, "ERASE"):
                             self.dirty = False
                             self._pending_erase = False
+                            self._need_white_polish = True
                     else:
                         if self._trigger_partial(now_ms, WF_DRAW_ULTRA, "DRAW"):
                             self.dirty = False
+                elif self._need_white_polish:
+                    # 1-shot post-erase pure white sweep to completely eliminate ghosting
+                    if self._trigger_partial(now_ms, WF_WHITE_POLISH, "POLISH"):
+                        self._need_white_polish = False
                 elif self._need_darken and self.last_pt is None:
                     # 1-shot finish darken for the last stroke after 300 ms pen pause
                     if utime.ticks_diff(now_ms, self.last_draw_ms) >= DARKEN_DELAY_MS:

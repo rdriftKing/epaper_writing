@@ -4,15 +4,19 @@
 # * | Orientation : Landscape (296 x 128)
 # * | Controls    :
 # * |   KEY0 (GP2)  -> Clear screen (Full refresh to remove ghosting)
-# * |   KEY1 (GP3)  -> Normal Handwriting Mode (Permanent strokes)
-# * |   KEY2 (GP15) -> Trail Handwriting Mode (Strokes fade after 2.0 s)
+# * |   KEY1 (GP3)  -> Normal Handwriting Mode (Ultra-fast ~110ms + auto-darken)
+# * |   KEY2 (GP15) -> Trail Mode (Ultra-fast draw + local pixel-level deep erase)
 # * |
-# * | Speed Optimizations:
-# * |   1. @micropython.viper native ARM transpose (~30 ms -> <0.3 ms)
-# * |   2. 16 MHz bulk SPI RAM transfer (~10 ms -> ~2.5 ms)
-# * |   3. Persistent partial session: keep analog/clock ON (0x22 0x0C) while
-# * |      drawing, auto power-down (0x22 0x03) after 1.2 s idle
-# * |   4. Tuned fast partial waveform LUT (7 frames vs standard 12 frames)
+# * | Speed & Quality Architecture:
+# * |   1. @micropython.viper native ARM transpose (< 0.3 ms) + 16 MHz bulk SPI
+# * |   2. Persistent partial session (0x22 0x0C) + auto idle power-down (0x03)
+# * |   3. Dynamic 3-LUT Engine (< 1 ms LUT swap, no reset):
+# * |        - WF_DRAW_ULTRA    : 4 frames (~110 ms) white->black + 1-frame B->B
+# * |                             auto-darken on previous strokes while writing
+# * |        - WF_DARKEN_FINISH : 1-shot post-stroke darken after 300 ms pause
+# * |        - WF_ERASE_CLEAN   : pixel-level W->B->W mini full-erase ONLY on
+# * |                             expiring L1 (B->W) pixels; white background
+# * |                             (L3) stays 0V with zero full-screen flicker!
 # *****************************************************************************
 
 from machine import Pin, SPI, I2C
@@ -32,11 +36,9 @@ BRUSH_SIZE        = 2       # 2x2 pixel pen thickness
 TRAIL_TTL_MS      = 2000    # Trail lifetime in ms (2.0 seconds)
 MAX_TRAIL_SEGS    = 450     # Safety cap for trail queue
 STROKE_TIMEOUT_MS = 100     # Lift pen if no touch event for > 100 ms
+DARKEN_DELAY_MS   = 300     # Auto-darken last stroke after 300 ms pause (KEY1)
 KEY_DEBOUNCE_MS   = 200     # Button debounce interval
 IDLE_POWERDOWN_MS = 1200    # Turn off EPD analog/clock after 1.2 s idle
-
-# Set False if you prefer darker strokes over fastest partial response
-FAST_LUT          = True
 
 SPI_BAUDRATE      = 16_000_000  # SSD1680 supports up to 20 MHz SPI write
 I2C_FREQ          = 100_000
@@ -65,16 +67,24 @@ KEY0_PIN          = 2       # Clear
 KEY1_PIN          = 3       # Normal Draw Mode
 KEY2_PIN          = 15      # Trail Mode
 
-# Standard Partial Refresh LUT (12 frames: Group0=10, Group1=1, Group2=1)
-WF_PARTIAL_STD = bytes([
-    0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+# =============================================================================
+# 3-LUT Waveform Table Set (153 bytes each for SSD1680 command 0x32)
+# Voltage encoding per 2-bit phase: 00=Hold(0V), 01=Black(VSH1), 10=White(VSL)
+# =============================================================================
+
+# 1) WF_DRAW_ULTRA (4 frames total: Group0=3, Group1=1 -> ~110 ms)
+#    - L2 (W->B): 3+1 = 4 frames Black for ultra-fast stroke appearance
+#    - L0 (B->B): 0+1 = 1 frame Black -> silently darkens prior strokes as you write!
+#    - L3 (W->W): 0+1 = 1 gentle frame White hold
+WF_DRAW_ULTRA = bytes([
+    0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L0 B->B
+    0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L1 B->W
+    0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L2 W->B
+    0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L3 W->W
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L4 VCOM
+    0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # Group 0: TP0A = 3 frames
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # Group 1: TP1A = 1 frame
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -87,15 +97,45 @@ WF_PARTIAL_STD = bytes([
     0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x00, 0x00, 0x00,
 ])
 
-# Fast Partial Refresh LUT (7 frames: Group0=6, Group1=1, Group2=0 -> ~42% faster)
-WF_PARTIAL_FAST = bytes([
-    0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+# 2) WF_DARKEN_FINISH (5 frames total: Group0=4, Group1=1 -> ~135 ms)
+#    Fired ONCE after lifting pen for 300 ms in KEY1 mode so the very last stroke
+#    becomes jet-black without flashing the white background (L3 stays calm).
+WF_DARKEN_FINISH = bytes([
+    0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L0 B->B (+5 frames Black!)
+    0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L1 B->W
+    0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L2 W->B
+    0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L3 W->W (calm)
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L4 VCOM
+    0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # Group 0: TP0A = 4 frames
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # Group 1: TP1A = 1 frame
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x00, 0x00, 0x00,
+])
+
+# 3) WF_ERASE_CLEAN (13 frames total: Group0 = 2+2+8, Group1 = 1 -> ~320 ms)
+#    Pixel-level local deep clean:
+#    - L1 (B->W, expiring stroke pixels ONLY): 0x98 = White(2) -> Black(2) -> White(8) + White(1)
+#      Shakes loose stubborn black particles locally and sweeps pure white!
+#    - L3 (W->W, untouched white background): 0x00 during Group 0 -> ZERO screen flash!
+#    - L2 (W->B, new strokes drawn during erase): 0x04 = Black(8) + Black(1)
+#    - L0 (B->B, surviving strokes): 0x00 during Group 0, +1 frame Black polish in Group 1
+WF_ERASE_CLEAN = bytes([
+    0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L0 B->B
+    0x98, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L1 B->W (W->B->W!)
+    0x04, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L2 W->B
+    0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L3 W->W (no flash!)
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # L4 VCOM
+    0x02, 0x02, 0x08, 0x00, 0x00, 0x00, 0x00,  # Group 0: A=2(W), B=2(B), C=8(W)
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  # Group 1: TP1A = 1 frame polish
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -175,7 +215,6 @@ class HardwareConfig:
         except Exception:
             self.led = None
 
-        # Pre-allocated tiny buffers to avoid heap churn
         self._one_byte = bytearray(1)
         self._reg2     = bytearray(2)
         self._reg3     = bytearray(3)
@@ -203,14 +242,13 @@ class HardwareConfig:
 
 
 # =============================================================================
-# 2.9" e-Paper Driver (Fast Continuous Partial Session + Native 0x03 Mode)
+# 2.9" e-Paper Driver (Dynamic 3-LUT Continuous Partial Session)
 # =============================================================================
 class EPD_2in9_Landscape:
     def __init__(self, hw):
         self.hw = hw
         self.width = LANDSCAPE_WIDTH    # 296
         self.height = LANDSCAPE_HEIGHT  # 128
-        self.lut = WF_PARTIAL_FAST if FAST_LUT else WF_PARTIAL_STD
 
         # Logical Landscape 296x128 framebuffer (MONO_VLSB)
         self.buffer = bytearray(self.width * self.height // 8)
@@ -221,8 +259,9 @@ class EPD_2in9_Landscape:
         # Physical 128x296 buffer sent directly to SSD1680 RAM
         self._phys_buf = bytearray(EPD_PHYS_WIDTH * EPD_PHYS_HEIGHT // 8)
 
-        # Tracks whether SSD1680 analog/clock is kept ON for fast continuous updates
+        # Active partial session & currently loaded LUT tracking
         self._partial_powered = False
+        self._active_lut = None
 
     def is_partial_powered(self):
         return self._partial_powered
@@ -290,6 +329,7 @@ class EPD_2in9_Landscape:
 
     def init(self):
         self._partial_powered = False
+        self._active_lut = None
         self.reset()
         self.wait_busy()
 
@@ -332,19 +372,25 @@ class EPD_2in9_Landscape:
         self.send_command(0x20)
         self.wait_busy()
         self._partial_powered = False
+        self._active_lut = None
 
-    def _begin_partial_session(self):
-        """
-        One-time partial session setup: wake panel, load LUT & Ping-Pong option,
-        power up clock & analog (0xC0). Subsequent frames skip all of this!
-        """
+    def _load_lut(self, lut):
+        """Hot-swap 153-byte LUT SRAM in < 1 ms without resetting the panel."""
+        if self._active_lut is lut:
+            return
+        self.send_command(0x32)
+        self.send_data_buf(lut)
+        self.wait_busy()
+        self._active_lut = lut
+
+    def _begin_partial_session(self, lut):
+        """One-time partial session setup: wake panel, enable Ping-Pong, power up 0xC0."""
         self.hw.reset_pin.value(0)
         utime.sleep_us(200)
         self.hw.reset_pin.value(1)
 
-        self.send_command(0x32)
-        self.send_data_buf(self.lut)
-        self.wait_busy()
+        self._active_lut = None
+        self._load_lut(lut)
 
         self.send_command(0x37)
         self.send_data_buf(PARTIAL_OPT_37)
@@ -352,7 +398,7 @@ class EPD_2in9_Landscape:
         self.send_command(0x3C)
         self.send_data(0x80)
 
-        # Turn ON clock & analog once for the active drawing session
+        # Turn ON clock & analog once for the active session
         self.send_command(0x22)
         self.send_data(0xC0)
         self.send_command(0x20)
@@ -362,7 +408,7 @@ class EPD_2in9_Landscape:
         self._partial_powered = True
 
     def end_partial_session(self):
-        """Safely power down analog charge pump & clock (0x03) when drawing stops."""
+        """Safely power down analog charge pump & clock (0x03) when idle."""
         if not self._partial_powered:
             return
         self.wait_busy()
@@ -371,13 +417,14 @@ class EPD_2in9_Landscape:
         self.send_command(0x20)
         self.wait_busy()
         self._partial_powered = False
+        self._active_lut = None
 
-    def display_partial_async(self, image=None):
+    def display_partial_async(self, image=None, lut=WF_DRAW_ULTRA):
         """
-        Non-blocking partial refresh.
-        - First frame of a stroke session powers up the panel once.
-        - Follow-up frames take < 3 ms CPU/SPI overhead (viper + 16 MHz SPI)
-          and fire 0x22 0x0C without toggling the high-voltage charge pump!
+        Non-blocking partial refresh with hot-swappable LUT:
+        - WF_DRAW_ULTRA    : ~110 ms fast black drawing
+        - WF_DARKEN_FINISH : ~135 ms 1-shot post-stroke darken
+        - WF_ERASE_CLEAN   : ~320 ms local pixel-level W->B->W deep erase
         """
         if self.is_busy():
             return False
@@ -385,7 +432,9 @@ class EPD_2in9_Landscape:
             image = self.buffer
 
         if not self._partial_powered:
-            self._begin_partial_session()
+            self._begin_partial_session(lut)
+        else:
+            self._load_lut(lut)
 
         phys = self._transpose_to_phys(image)
         self.set_cursor(0, 0, wait=False)
@@ -494,12 +543,16 @@ class HandwritingApp:
 
         self.mode = MODE_DRAW
         self.dirty = False
+        self._pending_erase = False     # True -> next refresh uses WF_ERASE_CLEAN
+        self._need_darken = False       # True -> 1-shot WF_DARKEN_FINISH after pen pause
 
-        # Stroke & idle power-down tracking
+        # Stroke, darken & idle tracking
         self.last_pt = None
         self.last_touch_ms = 0
+        self.last_draw_ms = 0
         self.last_refresh_ms = 0
         self._refresh_start_ms = None
+        self._refresh_tag = ""
         self._frame_count = 0
 
         # Button edge detection (1 = released, 0 = pressed)
@@ -550,7 +603,7 @@ class HandwritingApp:
             fb.rect(136, 1, 96, 13, COLOR_BLACK)
             fb.text("K2:TRAIL 2s", 140, 4, COLOR_BLACK)
 
-        fb.text("FAST" if FAST_LUT else "STD", 258, 4, COLOR_BLACK)
+        fb.text("ULTRA", 252, 4, COLOR_BLACK)
 
     def _recomposite(self):
         self.epd.buffer[:] = self.static_buf
@@ -565,6 +618,8 @@ class HandwritingApp:
         self._blink_led(1)
         self.trail.clear()
         self.last_pt = None
+        self._pending_erase = False
+        self._need_darken = False
         self._refresh_start_ms = None
         self.static_fb.fill(COLOR_WHITE)
         self.epd.buffer[:] = self.static_buf
@@ -583,9 +638,12 @@ class HandwritingApp:
             return
         self.mode = new_mode
         self.last_pt = None
-        mode_name = "DRAW (Normal)" if new_mode == MODE_DRAW else "TRAIL (2.0s Fade)"
+        self._need_darken = False
+        mode_name = "DRAW (Ultra ~110ms + Auto-Darken)" if new_mode == MODE_DRAW else "TRAIL (2.0s + Local Deep Erase)"
         print("Mode switched ->", mode_name)
         self._draw_toolbar(self.epd.fb)
+        # Use clean erase LUT once so previous inverted mode badge clears spotless white
+        self._pending_erase = True
         self.dirty = True
 
     def _poll_keys(self, now_ms):
@@ -640,11 +698,13 @@ class HandwritingApp:
                 return
 
         self.last_pt = (x, y)
+        self.last_draw_ms = now_ms
 
         if self.mode == MODE_DRAW:
             self._draw_thick_line(self.static_fb, x0, y0, x, y, COLOR_BLACK, BRUSH_SIZE)
             self._draw_thick_line(self.epd.fb, x0, y0, x, y, COLOR_BLACK, BRUSH_SIZE)
             self.dirty = True
+            self._need_darken = True
         else:
             if len(self.trail) >= MAX_TRAIL_SEGS:
                 del self.trail[:32]
@@ -664,16 +724,26 @@ class HandwritingApp:
         if expired > 0:
             del self.trail[:expired]
             self._recomposite()
+            # Trigger local pixel-level W->B->W deep erase for the expiring pixels!
+            self._pending_erase = True
+
+    def _trigger_partial(self, now_ms, lut, tag):
+        if self.epd.display_partial_async(self.epd.buffer, lut=lut):
+            self.last_refresh_ms = now_ms
+            self._refresh_start_ms = now_ms
+            self._refresh_tag = tag
+            return True
+        return False
 
     def run(self):
         utime.sleep_ms(100)
-        print("1/3 Initializing e-Paper (Landscape 296x128, Viper={}, SPI={}MHz, FastLUT={})...".format(
-            _VIPER_ENABLED, SPI_BAUDRATE // 1_000_000, FAST_LUT
+        print("1/3 Initializing e-Paper (296x128, Viper={}, SPI={}MHz, 3-LUT Ultra)...".format(
+            _VIPER_ENABLED, SPI_BAUDRATE // 1_000_000
         ))
         self.clear_all(wait_prev=False)
         print("2/3 Initializing ICNT86 Touch...")
         self.tp.init()
-        print("3/3 Ready! KEY0=Clear | KEY1=Normal Draw | KEY2=Trail (2.0s)")
+        print("3/3 Ready! KEY0=Clear | KEY1=Ultra Draw | KEY2=Trail + Local Deep Erase")
 
         while True:
             now_ms = utime.ticks_ms()
@@ -684,26 +754,33 @@ class HandwritingApp:
             # 2. Sample capacitive touch continuously (even while panel is refreshing)
             self._poll_touch(now_ms)
 
-            # 3. Expire old trail segments (> 2.0 s) and recomposite cleanly
+            # 3. Expire old trail segments (> 2.0 s) and flag local deep erase
             self._update_trail_expiry(now_ms)
 
-            # 4. Track partial refresh completion + push next frame immediately when free
-            busy = self.epd.is_busy()
-            if not busy:
+            # 4. Dynamic 3-LUT partial refresh scheduler
+            if not self.epd.is_busy():
                 if self._refresh_start_ms is not None:
                     elapsed = utime.ticks_diff(now_ms, self._refresh_start_ms)
                     self._refresh_start_ms = None
                     self._frame_count += 1
-                    if self._frame_count <= 3 or self._frame_count % 15 == 0:
-                        print("Partial frame #{}: {} ms".format(self._frame_count, elapsed))
+                    if self._frame_count <= 5 or self._frame_count % 15 == 0 or self._refresh_tag != "DRAW":
+                        print("Partial [{}] #{}: {} ms".format(self._refresh_tag, self._frame_count, elapsed))
 
                 if self.dirty:
-                    if self.epd.display_partial_async(self.epd.buffer):
-                        self.dirty = False
-                        self.last_refresh_ms = now_ms
-                        self._refresh_start_ms = now_ms
+                    if self._pending_erase:
+                        if self._trigger_partial(now_ms, WF_ERASE_CLEAN, "ERASE"):
+                            self.dirty = False
+                            self._pending_erase = False
+                    else:
+                        if self._trigger_partial(now_ms, WF_DRAW_ULTRA, "DRAW"):
+                            self.dirty = False
+                elif self._need_darken and self.last_pt is None:
+                    # 1-shot finish darken for the last stroke after 300 ms pen pause
+                    if utime.ticks_diff(now_ms, self.last_draw_ms) >= DARKEN_DELAY_MS:
+                        if self._trigger_partial(now_ms, WF_DARKEN_FINISH, "DARKEN"):
+                            self._need_darken = False
                 elif self.epd.is_partial_powered():
-                    # Power down analog charge pump after idle timeout to protect panel
+                    # Safe idle power-down after 1.2 s inactivity
                     if utime.ticks_diff(now_ms, self.last_refresh_ms) >= IDLE_POWERDOWN_MS:
                         self.epd.end_partial_session()
 

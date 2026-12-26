@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SSD1680 Source 串擾示意電路圖</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: "Segoe UI", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      background: var(--background, #f4f6fa);
+      color: var(--foreground, #1e293b);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    body.dark {
+      --background: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --border: #475569;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #3b82f6;
+      --error: #f87171;
+      --success: #4ade80;
+      --warning: #fbbf24;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; padding-bottom: 12px; margin-bottom: 14px;
+      border-bottom: 1px solid var(--border, #cbd5e1);
+    }
+    .title-area h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .title-area p  { margin: 2px 0 0; font-size: 12px; color: var(--muted-foreground, #64748b); }
+    .controls {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 14px;
+    }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      padding: 7px 12px; border-radius: 7px; font-size: 13px; font-weight: 600;
+      border: 1.5px solid var(--border, #cbd5e1); background: var(--card, #ffffff);
+      color: var(--foreground, #1e293b); cursor: pointer; transition: all 0.15s ease;
+    }
+    button:hover { opacity: 0.9; }
+    .pill {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 12px; font-weight: 700; padding: 5px 10px;
+      border-radius: 6px; border: 1.5px solid var(--border, #cbd5e1);
+      background: var(--card, #ffffff);
+    }
+    .card {
+      background: var(--card, #ffffff); border: 1px solid var(--border, #cbd5e1);
+      border-radius: 12px; padding: 14px; overflow-x: auto;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+    }
+    .grid-3 {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px; margin-top: 12px;
+    }
+    @media (max-width: 700px) { .grid-3 { grid-template-columns: 1fr; } }
+    .sum-card {
+      background: var(--card, #ffffff); border: 1px solid var(--card-border, #e2e8f0);
+      border-radius: 9px; padding: 10px 12px; font-size: 12.5px;
+    }
+    .sum-title { font-weight: 700; margin-bottom: 4px; color: var(--foreground, #1e293b); }
+    .sum-body  { color: var(--muted-foreground, #475569); }
+
+    @keyframes dashFlow { to { stroke-dashoffset: -28; } }
+    .flow-anim { stroke-dasharray: 7 7; animation: dashFlow 0.9s linear infinite; }
+    .svg-label { font-size: 12px; font-weight: 700; fill: var(--foreground, #1e293b); }
+    .svg-sub   { font-size: 12px; fill: var(--muted-foreground, #64748b); }
+    .svg-mono  { font-size: 12px; font-family: ui-monospace, Consolas, monospace; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="title-area">
+        <h1>SSD1680 Source 線 -15 V 串擾機制示意圖</h1>
+        <p>點選下方按鈕切換「修復前（L3=-15V 鎖死）」與「修復後（L3=0V 硬關斷）」對比</p>
+      </div>
+      <button onclick="document.body.classList.toggle('dark')">切換深 / 淺色</button>
+    </div>
+
+    <div class="controls">
+      <div class="btn-group">
+        <button id="btn-bad" onclick="setMode('bad')">修復前：L3=-15V + EOPT=0x07（串擾變淡）</button>
+        <button id="btn-good" onclick="setMode('good')">修復後：L3=0V + 1/20 對稱補電（硬關斷）</button>
+      </div>
+      <span id="status-pill" class="pill"></span>
+    </div>
+
+    <div class="card">
+      <svg viewBox="0 0 760 325" style="width:100%;min-width:680px;height:auto;display:block;" role="img" aria-label="SSD1680 串擾示意電路圖">
+        <defs>
+          <marker id="arr-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--error, #dc2626)" />
+          </marker>
+          <marker id="arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warning, #d97706)" />
+          </marker>
+        </defs>
+
+        <!-- Zone 1 backdrop -->
+        <rect x="172" y="56" width="208" height="252" rx="8" fill="var(--background, #f8fafc)" stroke="var(--card-border, #cbd5e1)" stroke-dasharray="4 3" />
+        <text x="276" y="74" text-anchor="middle" class="svg-label">① 掃描中區段（Active MUX）</text>
+        <text x="276" y="90" text-anchor="middle" class="svg-sub">98% 為白底像素 L3（Gate 導通）</text>
+
+        <!-- Zone 2 backdrop -->
+        <rect x="396" y="56" width="354" height="252" rx="8" fill="var(--background, #f8fafc)" stroke="var(--card-border, #cbd5e1)" />
+        <text x="573" y="74" text-anchor="middle" class="svg-label">② 未掃描區段（外框 / 既有黑塊 L0）</text>
+        <text x="573" y="90" text-anchor="middle" class="svg-sub">Gate 應關閉（VGL = -20 V），卻共用同一條 Source 導線</text>
+
+        <!-- TOP RAIL: Shared VCOM Plane -->
+        <rect x="10" y="10" width="144" height="36" rx="6" fill="var(--background, #f8fafc)" stroke="var(--border, #94a3b8)" stroke-width="1.5" />
+        <text x="82" y="25" text-anchor="middle" class="svg-label">VCOM 穩壓源</text>
+        <text x="82" y="40" text-anchor="middle" class="svg-sub">Imax=100µA / C8</text>
+
+        <line id="vcom-rail" x1="154" y1="28" x2="670" y2="28" stroke-width="3" />
+        <text id="vcom-label" x="415" y="20" text-anchor="middle" class="svg-mono"></text>
+
+        <!-- VBD Outer Border -->
+        <rect x="670" y="10" width="80" height="36" rx="6" fill="var(--background, #f8fafc)" stroke="var(--border, #94a3b8)" stroke-width="1.5" />
+        <text x="710" y="25" text-anchor="middle" class="svg-label">外框 VBD</text>
+        <text x="710" y="40" text-anchor="middle" class="svg-sub">0x3C=0x80</text>
+
+        <!-- LEFT BLOCK: SSD1680 Source Driver -->
+        <rect x="10" y="192" width="144" height="82" rx="8" fill="var(--background, #f8fafc)" stroke="var(--border, #94a3b8)" stroke-width="1.5" />
+        <text x="82" y="212" text-anchor="middle" class="svg-label">SSD1680 Source</text>
+        <text x="82" y="228" text-anchor="middle" class="svg-sub">S0..S127 驅動器</text>
+        <rect id="src-badge-bg" x="20" y="238" width="124" height="26" rx="5" fill="var(--card, #ffffff)" stroke-width="1.5" />
+        <text id="src-badge-txt" x="82" y="255" text-anchor="middle" class="svg-mono"></text>
+
+        <!-- SHARED HORIZONTAL SOURCE BUS WIRE -->
+        <line id="source-bus" x1="154" y1="232" x2="548" y2="232" stroke-width="3.5" />
+        <text id="bus-caption" x="350" y="299" text-anchor="middle" class="svg-mono"></text>
+
+        <!-- ZONE 1: ACTIVE WHITE PIXEL -->
+        <circle cx="236" cy="232" r="4" fill="var(--foreground, #1e293b)" />
+        <line id="z1-s-wire" x1="236" y1="232" x2="236" y2="195" stroke-width="2.5" />
+        <rect x="216" y="160" width="40" height="36" rx="4" fill="var(--card, #ffffff)" stroke="var(--primary, #2563eb)" stroke-width="1.5" />
+        <text x="236" y="176" text-anchor="middle" class="svg-mono" fill="var(--primary, #2563eb)">TFT</text>
+        <text x="236" y="190" text-anchor="middle" class="svg-mono" fill="var(--primary, #2563eb)">ON</text>
+        <line x1="184" y1="178" x2="216" y2="178" stroke="var(--primary, #2563eb)" stroke-width="2" />
+        <text x="196" y="152" text-anchor="middle" class="svg-mono" fill="var(--primary, #2563eb)">+20V</text>
+
+        <line id="z1-d-wire" x1="236" y1="160" x2="236" y2="132" stroke-width="2.5" />
+        <rect x="272" y="106" width="98" height="44" rx="6" fill="var(--card, #ffffff)" stroke="var(--border, #94a3b8)" stroke-width="1.5" />
+        <line x1="236" y1="132" x2="272" y2="132" stroke="var(--foreground, #1e293b)" stroke-width="2" />
+        <line x1="320" y1="106" x2="320" y2="28" stroke="var(--foreground, #1e293b)" stroke-width="2" />
+        <circle cx="320" cy="28" r="3.5" fill="var(--foreground, #1e293b)" />
+        <text x="321" y="125" text-anchor="middle" class="svg-label">白像素 L3</text>
+        <text id="z1-px-sub" x="321" y="142" text-anchor="middle" class="svg-mono"></text>
+
+        <path id="vcom-surge" d="M 320 100 L 320 36" fill="none" stroke="var(--error, #dc2626)" stroke-width="3" class="flow-anim" marker-end="url(#arr-err)" />
+        <path id="vcom-ripple" d="M 328 28 L 662 28" fill="none" stroke="var(--error, #dc2626)" stroke-width="2.5" class="flow-anim" marker-end="url(#arr-err)" />
+
+        <!-- ZONE 2: UNSELECTED BLACK PIXEL -->
+        <circle cx="484" cy="232" r="4" fill="var(--foreground, #1e293b)" />
+        <line id="z2-s-wire" x1="484" y1="232" x2="484" y2="195" stroke-width="2.5" />
+
+        <rect id="tft2-box" x="464" y="158" width="46" height="38" rx="4" fill="var(--card, #ffffff)" stroke-width="2" />
+        <text x="487" y="174" text-anchor="middle" class="svg-mono" fill="var(--foreground, #1e293b)">TFT</text>
+        <text id="tft2-state" x="487" y="190" text-anchor="middle" class="svg-mono"></text>
+
+        <line x1="406" y1="177" x2="464" y2="177" stroke="var(--muted-foreground, #64748b)" stroke-width="2" />
+        <text x="434" y="168" text-anchor="middle" class="svg-mono" fill="var(--muted-foreground, #64748b)">VG=-20V</text>
+
+        <rect id="vgs-box" x="404" y="250" width="168" height="42" rx="6" fill="var(--card, #ffffff)" stroke-width="1.5" />
+        <text id="vgs-eq" x="488" y="268" text-anchor="middle" class="svg-mono"></text>
+        <text id="vgs-desc" x="488" y="284" text-anchor="middle" class="svg-sub"></text>
+
+        <!-- Parasitic Cap Csd -->
+        <line x1="548" y1="232" x2="548" y2="188" stroke="var(--muted-foreground, #64748b)" stroke-width="2" stroke-dasharray="4 2" />
+        <line x1="536" y1="188" x2="560" y2="188" stroke="var(--warning, #d97706)" stroke-width="2.5" />
+        <line x1="536" y1="178" x2="560" y2="178" stroke="var(--warning, #d97706)" stroke-width="2.5" />
+        <line x1="548" y1="178" x2="548" y2="136" stroke="var(--muted-foreground, #64748b)" stroke-width="2" stroke-dasharray="4 2" />
+        <text x="565" y="187" class="svg-mono" fill="var(--warning, #d97706)">Csd</text>
+        <text x="565" y="202" class="svg-sub">寄生電容</text>
+
+        <line x1="487" y1="158" x2="487" y2="136" stroke="var(--foreground, #1e293b)" stroke-width="2" />
+        <line x1="487" y1="136" x2="610" y2="136" stroke="var(--foreground, #1e293b)" stroke-width="2" />
+        <circle cx="548" cy="136" r="3.5" fill="var(--foreground, #1e293b)" />
+
+        <path id="leak-arrow" d="M 487 224 L 487 142" fill="none" stroke="var(--error, #dc2626)" stroke-width="2.5" class="flow-anim" marker-end="url(#arr-err)" />
+        <path id="cap-arrow" d="M 548 224 L 548 142" fill="none" stroke="var(--warning, #d97706)" stroke-width="2.5" class="flow-anim" marker-end="url(#arr-warn)" />
+
+        <!-- E-Ink Black Microcapsule -->
+        <rect x="610" y="98" width="128" height="76" rx="8" fill="var(--card, #ffffff)" stroke="var(--border, #94a3b8)" stroke-width="1.5" />
+        <line x1="674" y1="98" x2="674" y2="28" stroke="var(--foreground, #1e293b)" stroke-width="2" />
+        <circle cx="674" cy="28" r="3.5" fill="var(--foreground, #1e293b)" />
+        <text x="674" y="114" text-anchor="middle" class="svg-label">黑像素微膠囊</text>
+        <rect x="622" y="120" width="104" height="44" rx="18" fill="var(--background, #f1f5f9)" stroke="var(--border, #94a3b8)" stroke-width="1.2" />
+        <g id="particles-layer"></g>
+
+        <rect id="outcome-box" x="606" y="182" width="136" height="46" rx="6" fill="var(--card, #ffffff)" stroke-width="1.5" />
+        <text id="outcome-title" x="674" y="201" text-anchor="middle" class="svg-mono"></text>
+        <text id="outcome-sub" x="674" y="218" text-anchor="middle" class="svg-sub"></text>
+      </svg>
+    </div>
+
+    <div class="grid-3">
+      <div class="sum-card"><div class="sum-title">① TFT 關斷餘裕 (Vgs)</div><div id="sum-1" class="sum-body"></div></div>
+      <div class="sum-card"><div class="sum-title">② 寄生電容耦合 (Csd)</div><div id="sum-2" class="sum-body"></div></div>
+      <div class="sum-card"><div class="sum-title">③ 共用 VCOM 負載</div><div id="sum-3" class="sum-body"></div></div>
+    </div>
+  </div>
+
+  <script>
+    function drawParticles(isBad) {
+      const g = document.getElementById('particles-layer');
+      const xs = [638, 656, 674, 692, 710];
+      let html = '';
+      if (isBad) {
+        xs.forEach((x, i) => {
+          const bY = 143 + (i % 2) * 5;
+          const wY = 129 + ((i + 1) % 2) * 5;
+          html += `<circle cx="${x}" cy="${bY}" r="5" fill="var(--foreground, #1e293b)" opacity="0.65" />`;
+          html += `<circle cx="${x}" cy="${wY}" r="4.5" fill="var(--card, #ffffff)" stroke="var(--muted-foreground, #64748b)" stroke-width="1.2" />`;
+        });
+      } else {
+        xs.forEach((x) => {
+          html += `<circle cx="${x}" cy="130" r="5.2" fill="var(--foreground, #1e293b)" />`;
+          html += `<circle cx="${x}" cy="153" r="4.5" fill="var(--card, #ffffff)" stroke="var(--muted-foreground, #64748b)" stroke-width="1.2" />`;
+        });
+      }
+      g.innerHTML = html;
+    }
+
+    function setMode(mode) {
+      const isBad = mode === 'bad';
+      const cErr = 'var(--error, #dc2626)';
+      const cOk  = 'var(--success, #16a34a)';
+      const cPri = 'var(--primary, #2563eb)';
+      const mainCol = isBad ? cErr : cOk;
+
+      const btnBad = document.getElementById('btn-bad');
+      const btnGood = document.getElementById('btn-good');
+      btnBad.style.background = isBad ? cErr : 'var(--card, #ffffff)';
+      btnBad.style.color = isBad ? '#ffffff' : 'var(--foreground, #1e293b)';
+      btnBad.style.borderColor = isBad ? cErr : 'var(--border, #cbd5e1)';
+
+      btnGood.style.background = !isBad ? cOk : 'var(--card, #ffffff)';
+      btnGood.style.color = !isBad ? '#ffffff' : 'var(--foreground, #1e293b)';
+      btnGood.style.borderColor = !isBad ? cOk : 'var(--border, #cbd5e1)';
+
+      const pill = document.getElementById('status-pill');
+      pill.textContent = isBad ? 'Vs = -15V 鎖死 | Vgs = -5V 漏電' : 'Vs = 0V 靜止 | Vgs = -20V 硬關斷';
+      pill.style.color = mainCol;
+      pill.style.borderColor = mainCol;
+
+      ['source-bus', 'z1-s-wire', 'z1-d-wire', 'z2-s-wire'].forEach(id => {
+        document.getElementById(id).setAttribute('stroke', mainCol);
+      });
+      document.getElementById('vcom-rail').setAttribute('stroke', isBad ? cErr : cPri);
+
+      const vcomLbl = document.getElementById('vcom-label');
+      vcomLbl.textContent = isBad
+        ? '共用 VCOM（-1.4V 受 98% 白像素 -15V 負載拉偏！）'
+        : '共用 VCOM = -1.40 V（OTP 0x38，負載極輕零漂移）';
+      vcomLbl.setAttribute('fill', isBad ? cErr : cPri);
+
+      document.getElementById('src-badge-bg').setAttribute('stroke', mainCol);
+      const srcTxt = document.getElementById('src-badge-txt');
+      srcTxt.textContent = isBad ? '-15V 鎖定 (0x07)' : '0V 待機 (19/20拍)';
+      srcTxt.setAttribute('fill', mainCol);
+
+      const busCap = document.getElementById('bus-caption');
+      busCap.textContent = isBad
+        ? '橫貫全螢幕 Source 導線長期維持 -15V（拉白極性）'
+        : '橫貫全螢幕 Source 導線 96.5% 時間維持 0V（補電拍尾也歸 0V）';
+      busCap.setAttribute('fill', mainCol);
+
+      const z1Sub = document.getElementById('z1-px-sub');
+      z1Sub.textContent = isBad ? '灌入 -15V (100%)' : '0V 待機 (偶爾補白)';
+      z1Sub.setAttribute('fill', mainCol);
+
+      ['vcom-surge', 'vcom-ripple', 'leak-arrow', 'cap-arrow'].forEach(id => {
+        document.getElementById(id).style.display = isBad ? 'inline' : 'none';
+      });
+
+      document.getElementById('tft2-box').setAttribute('stroke', mainCol);
+      const tft2St = document.getElementById('tft2-state');
+      tft2St.textContent = isBad ? '弱關斷!' : '硬關斷';
+      tft2St.setAttribute('fill', mainCol);
+
+      document.getElementById('vgs-box').setAttribute('stroke', mainCol);
+      const vgsEq = document.getElementById('vgs-eq');
+      vgsEq.textContent = isBad ? 'Vgs = -20 - (-15) = -5V' : 'Vgs = -20 - 0 = -20V';
+      vgsEq.setAttribute('fill', mainCol);
+      document.getElementById('vgs-desc').textContent = isBad ? '漏電流 I_leak 持續滲入拉白' : '通道徹底關閉，零漏電串擾';
+
+      document.getElementById('outcome-box').setAttribute('stroke', mainCol);
+      const outTitle = document.getElementById('outcome-title');
+      outTitle.textContent = isBad ? '黑塊 & 外框漸淡' : '黑塊 & 外框漆黑';
+      outTitle.setAttribute('fill', mainCol);
+      document.getElementById('outcome-sub').textContent = isBad ? '負電位滲入推白粒子上浮' : '粒子鎖死頂端不位移';
+
+      drawParticles(isBad);
+
+      document.getElementById('sum-1').textContent = isBad
+        ? 'Vs=-15V 把 Vgs 壓縮到 -5V，非晶矽 TFT 關不死，產生持續拉白漏電流。'
+        : 'Vs=0V 使 Vgs 達完整 -20V，TFT 徹底硬關斷，完全隔絕鄰列訊號。';
+      document.getElementById('sum-2').textContent = isBad
+        ? 'EOPT=0x07 在拍間鎖死 -15V，經寄生電容 Csd 把負偏壓耦合到既有黑塊。'
+        : '每拍尾端皆歸 0V（含每 20 拍對稱補電拍的 Phase B），Csd 無淨直流拉偏。';
+      document.getElementById('sum-3').textContent = isBad
+        ? '98% 白像素同時灌 -15V，超過 VCOM 100µA 驅動餘裕並連帶影響外框 VBD。'
+        : '僅 1/20 拍做 5.7ms 黑+白對稱補電，VCOM 負載輕且白底零變灰。';
+    }
+
+    setMode('bad');
+  </script>
+</body>
+</html>

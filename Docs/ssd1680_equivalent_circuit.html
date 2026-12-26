@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SSD1680 電子紙 TFT 陣列集中參數等效電路圖</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: "Segoe UI", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      background: var(--background, #f4f6fa);
+      color: var(--foreground, #1e293b);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    body.dark {
+      --background: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --border: #475569;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #3b82f6;
+      --error: #f87171;
+      --success: #4ade80;
+      --warning: #fbbf24;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+      gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border, #cbd5e1);
+    }
+    .topbar h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .topbar p  { margin: 4px 0 0; font-size: 12.5px; color: var(--muted-foreground, #64748b); }
+    .top-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      font-family: ui-monospace, Consolas, monospace; font-size: 12px; font-weight: 700;
+      padding: 5px 10px; border-radius: 6px; border: 1.5px solid var(--border, #cbd5e1);
+      background: var(--card, #ffffff);
+    }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      padding: 7px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+      border: 1.5px solid var(--border, #cbd5e1); background: var(--card, #ffffff);
+      color: var(--foreground, #1e293b); cursor: pointer; transition: all 0.15s ease;
+    }
+    button:hover { opacity: 0.9; }
+    .card {
+      background: var(--card, #ffffff); border: 1px solid var(--border, #cbd5e1);
+      border-radius: 12px; padding: 14px; overflow-x: auto;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 780px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card h2 { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
+    .card ul { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--muted-foreground, #475569); }
+    .card li { margin-bottom: 6px; }
+    .eq-box {
+      font-family: ui-monospace, Consolas, monospace; font-size: 12px; font-weight: 600;
+      background: var(--background, #f8fafc); border: 1px solid var(--card-border, #e2e8f0);
+      border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 5px;
+      margin-bottom: 8px;
+    }
+    .note { margin: 0; font-size: 12.5px; color: var(--muted-foreground, #475569); }
+    code {
+      font-family: ui-monospace, Consolas, monospace; background: var(--background, #f1f5f9);
+      padding: 1px 4px; border-radius: 4px; font-size: 12px;
+    }
+
+    @keyframes currentFlow { to { stroke-dashoffset: -24; } }
+    .i-flow { stroke-dasharray: 6 6; animation: currentFlow 0.8s linear infinite; }
+    .wire   { fill: none; stroke: var(--foreground, #1e293b); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .sym    { fill: none; stroke: var(--foreground, #1e293b); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .para   { fill: none; stroke: var(--warning, #d97706); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 4 3; }
+    .lbl    { font-size: 12px; font-weight: 700; fill: var(--foreground, #1e293b); }
+    .sub    { font-size: 12px; fill: var(--muted-foreground, #64748b); }
+    .mono   { font-size: 12px; font-family: ui-monospace, Consolas, monospace; font-weight: 700; }
+    .node-v { font-size: 12px; font-family: ui-monospace, Consolas, monospace; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>SSD1680 電子紙 TFT 陣列 — 集中參數等效電路（Lumped Equivalent Circuit）</h1>
+        <p>以標準電機元件符號（NMOS TFT、R<sub>off</sub>(V<sub>GS</sub>)、寄生電容 C<sub>sd</sub>、像素 C<sub>s</sub> ∥ C<sub>EPD</sub> ∥ R<sub>EPD</sub>、共用 V<sub>COM</sub> 穩壓阻抗與 C<sub>8</sub>）拆解非筆跡區域受影響的真實電路路徑</p>
+      </div>
+      <div class="top-right">
+        <div id="overall-badge" class="badge"></div>
+        <button onclick="document.body.classList.toggle('dark')">切換深 / 淺色</button>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button id="tab-old" onclick="setState('old')">狀態 A（舊版）：L3=-15V + EOPT=0x07（嚴重串擾）</button>
+      <button id="tab-new-idle" onclick="setState('new_idle')">狀態 B（新版 19/20 拍）：一般筆跡拍（L3=0V 硬關斷）</button>
+      <button id="tab-new-draw" onclick="setState('new_draw')">狀態 C（新版繪圖列）：正在畫黑的單條 Source 線（Vs=+15V）</button>
+      <button id="tab-new-bal" onclick="setState('new_bal')">狀態 D（新版 1/20 拍）：5.7ms 對稱維護 → 5.7ms 歸 0V</button>
+    </div>
+
+    <div class="card">
+      <svg viewBox="0 0 960 470" style="width:100%;min-width:860px;height:auto;display:block;" role="img" aria-label="SSD1680 集中參數等效電路圖">
+        <defs>
+          <marker id="m-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--error, #dc2626)" />
+          </marker>
+          <marker id="m-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warning, #d97706)" />
+          </marker>
+          <marker id="m-pri" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary, #2563eb)" />
+          </marker>
+        </defs>
+
+        <!-- Region Frames -->
+        <rect x="12" y="252" width="174" height="196" rx="8" fill="var(--background, #f8fafc)" stroke="var(--card-border, #cbd5e1)" />
+        <text x="99" y="272" text-anchor="middle" class="lbl">SSD1680 Source 輸出級</text>
+
+        <rect x="206" y="102" width="232" height="346" rx="8" fill="var(--background, #f8fafc)" stroke="var(--card-border, #cbd5e1)" stroke-dasharray="5 3" />
+        <text x="322" y="122" text-anchor="middle" class="lbl">掃描中列（Active MUX）</text>
+        <text id="z1-role" x="322" y="139" text-anchor="middle" class="sub"></text>
+
+        <rect x="454" y="102" width="320" height="346" rx="8" fill="var(--background, #f8fafc)" stroke="var(--card-border, #cbd5e1)" />
+        <text x="614" y="122" text-anchor="middle" class="lbl">未掃描列（非筆跡區域 / 既有黑塊 L0）</text>
+        <text x="614" y="139" text-anchor="middle" class="sub">TFT 關斷 (VGL=-20V)，但實體共用 Source &amp; VCOM</text>
+
+        <rect x="790" y="102" width="158" height="236" rx="8" fill="var(--background, #f8fafc)" stroke="var(--card-border, #cbd5e1)" stroke-dasharray="4 3" />
+        <text x="869" y="122" text-anchor="middle" class="lbl">面板外框 (VBD)</text>
+        <text x="869" y="139" text-anchor="middle" class="sub">0x3C = 0x80 (接 VCOM)</text>
+
+        <!-- TOP RAIL: SHARED VCOM EQUIVALENT CIRCUIT -->
+        <circle cx="52" cy="56" r="18" fill="var(--card, #ffffff)" class="sym" />
+        <text x="52" y="53" text-anchor="middle" class="mono" fill="var(--foreground, #1e293b)">-</text>
+        <text x="52" y="68" text-anchor="middle" class="mono" fill="var(--foreground, #1e293b)">+</text>
+        <text x="52" y="28" text-anchor="middle" class="mono" fill="var(--primary, #2563eb)">-1.40V</text>
+        <line x1="52" y1="74" x2="52" y2="90" class="wire" />
+        <line x1="40" y1="90" x2="64" y2="90" class="wire" />
+        <line x1="44" y1="95" x2="60" y2="95" class="wire" />
+        <line x1="48" y1="100" x2="56" y2="100" class="wire" />
+
+        <line x1="70" y1="56" x2="92" y2="56" class="wire" />
+        <polyline points="92,56 97,49 103,63 109,49 115,63 121,49 127,63 132,56" class="sym" />
+        <text x="112" y="42" text-anchor="middle" class="mono" fill="var(--foreground, #1e293b)">R_vcom</text>
+        <text x="112" y="80" text-anchor="middle" class="sub">Imax=100µA</text>
+
+        <line x1="132" y1="56" x2="178" y2="56" class="wire" />
+        <circle cx="164" cy="56" r="3" fill="var(--foreground, #1e293b)" />
+        <line x1="164" y1="56" x2="164" y2="68" class="wire" />
+        <line x1="152" y1="68" x2="176" y2="68" class="sym" />
+        <line x1="152" y1="75" x2="176" y2="75" class="sym" />
+        <line x1="164" y1="75" x2="164" y2="90" class="wire" />
+        <line x1="154" y1="90" x2="174" y2="90" class="wire" />
+        <line x1="158" y1="95" x2="170" y2="95" class="wire" />
+        <text x="182" y="77" class="mono" fill="var(--foreground, #1e293b)">C8=1µF</text>
+
+        <line id="vcom-bus" x1="178" y1="56" x2="869" y2="56" stroke-width="3" />
+        <text id="node-vcom-txt" x="530" y="45" text-anchor="middle" class="node-v"></text>
+        <path id="i-vcom-arr" d="M 358 56 L 850 56" fill="none" stroke="var(--error, #dc2626)" stroke-width="2.5" class="i-flow" marker-end="url(#m-err)" />
+
+        <!-- BOTTOM-LEFT: SOURCE DRIVER -->
+        <circle id="vs-circle" cx="56" cy="356" r="20" fill="var(--card, #ffffff)" stroke-width="2" />
+        <text id="vs-sym" x="56" y="360" text-anchor="middle" class="mono"></text>
+        <text x="56" y="328" text-anchor="middle" class="lbl">Vs(t)</text>
+        <line x1="56" y1="376" x2="56" y2="414" class="wire" />
+        <line x1="44" y1="414" x2="68" y2="414" class="wire" />
+        <line x1="48" y1="419" x2="64" y2="419" class="wire" />
+        <line x1="52" y1="424" x2="60" y2="424" class="wire" />
+
+        <line x1="76" y1="356" x2="100" y2="356" class="wire" />
+        <circle cx="102" cy="356" r="3" fill="var(--foreground, #1e293b)" />
+        <line id="eopt-sw" x1="102" y1="356" x2="130" y2="356" class="sym" />
+        <circle cx="132" cy="356" r="3" fill="var(--foreground, #1e293b)" />
+        <text id="eopt-lbl" x="116" y="380" text-anchor="middle" class="sub"></text>
+        <text id="eopt-sub" x="116" y="396" text-anchor="middle" class="mono"></text>
+
+        <line x1="135" y1="356" x2="196" y2="356" class="wire" />
+        <polyline points="196,356 200,350 205,362 210,350 215,362 220,356" class="sym" />
+        <text x="208" y="378" text-anchor="middle" class="sub">R_line</text>
+
+        <line id="src-bus" x1="220" y1="356" x2="626" y2="356" stroke-width="3.2" />
+        <text id="node-vs-txt" x="438" y="438" text-anchor="middle" class="node-v"></text>
+
+        <!-- ZONE 1: ACTIVE ROW CELL -->
+        <circle cx="272" cy="356" r="3.5" fill="var(--foreground, #1e293b)" />
+        <line x1="272" y1="356" x2="272" y2="316" class="wire" />
+        <line x1="252" y1="274" x2="252" y2="314" stroke="var(--primary, #2563eb)" stroke-width="2.2" />
+        <line x1="216" y1="294" x2="252" y2="294" stroke="var(--primary, #2563eb)" stroke-width="2" />
+        <text x="234" y="286" text-anchor="middle" class="mono" fill="var(--primary, #2563eb)">+20V</text>
+        <text x="234" y="310" text-anchor="middle" class="sub">VGH</text>
+        <line x1="258" y1="272" x2="258" y2="283" class="sym" />
+        <line x1="258" y1="289" x2="258" y2="300" class="sym" />
+        <line x1="258" y1="305" x2="258" y2="316" class="sym" />
+        <polyline points="258,277 272,277 272,248" class="sym" />
+        <polyline points="258,294 272,294 272,316" class="sym" />
+        <polyline points="258,311 272,311" class="sym" />
+        <polygon points="259,294 266,290 266,298" fill="var(--foreground, #1e293b)" />
+        <text x="280" y="290" class="mono" fill="var(--primary, #2563eb)">M1 (ON)</text>
+        <text x="280" y="305" class="sub">R_on ≈ MΩ</text>
+
+        <line x1="272" y1="248" x2="394" y2="248" class="wire" />
+        <circle cx="272" cy="248" r="3" fill="var(--foreground, #1e293b)" />
+        <circle cx="334" cy="248" r="3" fill="var(--foreground, #1e293b)" />
+        <text id="node-vpx1-txt" x="334" y="266" text-anchor="middle" class="node-v"></text>
+
+        <line x1="272" y1="248" x2="272" y2="206" class="wire" />
+        <line x1="260" y1="206" x2="284" y2="206" class="sym" />
+        <line x1="260" y1="198" x2="284" y2="198" class="sym" />
+        <line x1="272" y1="198" x2="272" y2="162" class="wire" />
+        <text x="242" y="206" text-anchor="middle" class="sub">Cs1</text>
+
+        <line x1="334" y1="248" x2="334" y2="206" class="wire" />
+        <line x1="322" y1="206" x2="346" y2="206" class="sym" />
+        <line x1="322" y1="198" x2="346" y2="198" class="sym" />
+        <line x1="334" y1="198" x2="334" y2="162" class="wire" />
+        <text x="303" y="206" text-anchor="middle" class="sub">Cepd1</text>
+
+        <line x1="394" y1="248" x2="394" y2="220" class="wire" />
+        <polyline points="394,220 388,215 400,209 388,203 400,197 388,191 394,186" class="sym" />
+        <line x1="394" y1="186" x2="394" y2="162" class="wire" />
+        <text x="418" y="206" text-anchor="middle" class="sub">Repd1</text>
+
+        <line x1="272" y1="162" x2="394" y2="162" class="wire" />
+        <circle cx="334" cy="162" r="3" fill="var(--foreground, #1e293b)" />
+        <line x1="334" y1="162" x2="334" y2="56" class="wire" />
+        <circle cx="334" cy="56" r="3.5" fill="var(--foreground, #1e293b)" />
+        <path id="i-active-arr" d="M 346 154 L 346 66" fill="none" stroke="var(--error, #dc2626)" stroke-width="2.5" class="i-flow" marker-end="url(#m-err)" />
+        <text id="z1-cell-v" x="334" y="340" text-anchor="middle" class="mono"></text>
+
+        <!-- ZONE 2: UNSELECTED BLACK PIXEL CELL -->
+        <circle cx="526" cy="356" r="3.5" fill="var(--foreground, #1e293b)" />
+        <line x1="526" y1="356" x2="526" y2="316" class="wire" />
+        <line x1="506" y1="274" x2="506" y2="314" stroke="var(--muted-foreground, #64748b)" stroke-width="2.2" />
+        <line x1="464" y1="294" x2="506" y2="294" stroke="var(--muted-foreground, #64748b)" stroke-width="2" />
+        <text x="484" y="286" text-anchor="middle" class="mono" fill="var(--muted-foreground, #64748b)">-20V</text>
+        <text x="484" y="310" text-anchor="middle" class="sub">VGL</text>
+        <line x1="512" y1="272" x2="512" y2="283" class="sym" />
+        <line x1="512" y1="289" x2="512" y2="300" class="sym" />
+        <line x1="512" y1="305" x2="512" y2="316" class="sym" />
+        <polyline points="512,277 526,277 526,248" class="sym" />
+        <polyline points="512,294 526,294 526,316" class="sym" />
+        <polyline points="512,311 526,311" class="sym" />
+        <polygon points="513,294 520,290 520,298" fill="var(--foreground, #1e293b)" />
+        <text x="534" y="286" class="mono" fill="var(--foreground, #1e293b)">M2</text>
+        <text id="roff-lbl" x="534" y="302" class="mono"></text>
+
+        <circle cx="626" cy="356" r="3.5" fill="var(--warning, #d97706)" />
+        <line x1="626" y1="356" x2="626" y2="300" class="para" />
+        <line x1="613" y1="300" x2="639" y2="300" stroke="var(--warning, #d97706)" stroke-width="2.4" />
+        <line x1="613" y1="291" x2="639" y2="291" stroke="var(--warning, #d97706)" stroke-width="2.4" />
+        <line x1="626" y1="291" x2="626" y2="248" class="para" />
+        <text x="644" y="294" class="mono" fill="var(--warning, #d97706)">C_sd</text>
+        <text x="644" y="310" class="sub">寄生耦合電容</text>
+
+        <path id="i-leak-arr" d="M 538 346 L 538 256" fill="none" stroke="var(--error, #dc2626)" stroke-width="2.5" class="i-flow" marker-end="url(#m-err)" />
+        <path id="i-csd-arr" d="M 610 346 L 610 256" fill="none" stroke="var(--warning, #d97706)" stroke-width="2.5" class="i-flow" marker-end="url(#m-warn)" />
+
+        <line x1="526" y1="248" x2="736" y2="248" class="wire" />
+        <circle cx="526" cy="248" r="3" fill="var(--foreground, #1e293b)" />
+        <circle cx="626" cy="248" r="3.5" fill="var(--warning, #d97706)" />
+        <circle cx="678" cy="248" r="3" fill="var(--foreground, #1e293b)" />
+        <text id="node-vpx2-txt" x="676" y="266" text-anchor="middle" class="node-v"></text>
+
+        <line x1="594" y1="248" x2="594" y2="206" class="wire" />
+        <circle cx="594" cy="248" r="3" fill="var(--foreground, #1e293b)" />
+        <line x1="582" y1="206" x2="606" y2="206" class="sym" />
+        <line x1="582" y1="198" x2="606" y2="198" class="sym" />
+        <line x1="594" y1="198" x2="594" y2="162" class="wire" />
+        <text x="566" y="206" text-anchor="middle" class="sub">Cs2</text>
+
+        <line x1="678" y1="248" x2="678" y2="206" class="wire" />
+        <line x1="666" y1="206" x2="690" y2="206" class="sym" />
+        <line x1="666" y1="198" x2="690" y2="198" class="sym" />
+        <line x1="678" y1="198" x2="678" y2="162" class="wire" />
+        <text x="646" y="206" text-anchor="middle" class="sub">Cepd2</text>
+
+        <line x1="736" y1="248" x2="736" y2="220" class="wire" />
+        <polyline points="736,220 730,215 742,209 730,203 742,197 730,191 736,186" class="sym" />
+        <line x1="736" y1="186" x2="736" y2="162" class="wire" />
+        <text x="756" y="206" text-anchor="middle" class="sub">Repd2</text>
+
+        <line x1="594" y1="162" x2="736" y2="162" class="wire" />
+        <circle cx="678" cy="162" r="3" fill="var(--foreground, #1e293b)" />
+        <line x1="678" y1="162" x2="678" y2="56" class="wire" />
+        <circle cx="678" cy="56" r="3.5" fill="var(--foreground, #1e293b)" />
+
+        <rect id="z2-box" x="468" y="378" width="292" height="58" rx="6" fill="var(--card, #ffffff)" stroke-width="1.6" />
+        <text id="z2-vgs" x="614" y="399" text-anchor="middle" class="mono"></text>
+        <text id="z2-impact" x="614" y="421" text-anchor="middle" class="sub"></text>
+
+        <!-- ZONE 3: OUTER BORDER -->
+        <line x1="869" y1="56" x2="869" y2="162" class="wire" />
+        <circle cx="869" cy="56" r="3.5" fill="var(--foreground, #1e293b)" />
+        <line x1="836" y1="162" x2="904" y2="162" class="wire" />
+        <line x1="836" y1="162" x2="836" y2="198" class="wire" />
+        <line x1="824" y1="198" x2="848" y2="198" class="sym" />
+        <line x1="824" y1="206" x2="848" y2="206" class="sym" />
+        <line x1="836" y1="206" x2="836" y2="244" class="wire" />
+        <text x="812" y="206" text-anchor="middle" class="sub">Cbd</text>
+        <line x1="904" y1="162" x2="904" y2="186" class="wire" />
+        <polyline points="904,186 898,191 910,197 898,203 910,209 898,215 904,220" class="sym" />
+        <line x1="904" y1="220" x2="904" y2="244" class="wire" />
+        <text x="928" y="206" text-anchor="middle" class="sub">Rbd</text>
+        <line x1="836" y1="244" x2="904" y2="244" class="wire" />
+        <line x1="869" y1="244" x2="869" y2="270" class="wire" />
+        <text x="869" y="286" text-anchor="middle" class="mono" fill="var(--primary, #2563eb)">VBD = VCOM</text>
+        <text id="vbd-status" x="869" y="306" text-anchor="middle" class="sub"></text>
+        <text x="869" y="324" text-anchor="middle" class="sub">(畫布黑框屬區域2)</text>
+      </svg>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>當前狀態的關鍵節點分析</h2>
+        <ul id="analysis-list"></ul>
+      </div>
+      <div class="card">
+        <h2>核心等效電路公式（為什麼可壓到閾值以下）</h2>
+        <div class="eq-box">
+          <div>1. TFT 關斷偏壓：V<sub>GS</sub> = V<sub>GL</sub> − V<sub>S</sub> = −20V − V<sub>S</sub></div>
+          <div>2. 漏電流洩漏：I<sub>leak</sub> ≈ (V<sub>S</sub> − V<sub>px2</sub>) / R<sub>off</sub>(V<sub>GS</sub>)</div>
+          <div>3. 電容分壓串擾：ΔV<sub>px2</sub> = ΔV<sub>S</sub> · C<sub>sd</sub> / (C<sub>sd</sub> + C<sub>s2</sub> + C<sub>epd2</sub>)</div>
+          <div>4. VCOM 暫態負載：I<sub>VCOM</sub>(t) = Σ<sub>128</sub> C<sub>eq</sub> · d(V<sub>S</sub>−V<sub>COM</sub>)/dt ≤ 100µA</div>
+        </div>
+        <p class="note">
+          <strong>結論：</strong>電子紙只要共用 Source 線與 VCOM 上電極，物理上就永遠存在極微小的 C<sub>sd</sub> 與 R<sub>off</sub>；但只要把 V<sub>S</sub> 在 96%+ 時間維持 <strong>0 V</strong>（讓 V<sub>GS</sub> = −20 V 且無直流累積），串擾壓降就會遠低於微膠囊電泳啟動門檻（約 1~2 V），肉眼即呈現零變淡。
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const C = {
+      err:  'var(--error, #dc2626)',
+      ok:   'var(--success, #16a34a)',
+      pri:  'var(--primary, #2563eb)',
+      warn: 'var(--warning, #d97706)'
+    };
+    const STATES = {
+      old: {
+        badge: '高風險：非筆跡黑塊與外框持續變淡', color: C.err, vsSym: '-15V',
+        eoptLbl: 'EOPT=0x07', eoptSub: '長期鎖定 -15V',
+        z1Role: '98% 白底像素 L3 持續打 -15V（100% 占空比）',
+        vcomTxt: 'V_COM 原本 -1.40V → 遭 128 線 -15V 電容湧流拉偏！',
+        vsTxt: '全螢幕共用 Source Bus：V_S = -15.0 V（含拍間 SPI 全程鎖死）',
+        vpx1Txt: 'V_px1 = -15.0 V', z1CellV: '白像素壓差 = -13.6 V（強力拉白）',
+        roffTxt: 'R_off 下降! (I_leak↑)', vpx2Txt: 'V_px2 被緩慢拉向負電位!',
+        vgsTxt: 'V_GS = -20V - (-15V) = -5 V（弱關斷漏電！）',
+        z2Impact: '漏電 I_leak + C_sd 長期負偏壓 → 未掃描黑塊緩慢變淡',
+        vbdStatus: '隨 VCOM 擾動變淡',
+        showVcomArr: true, showActArr: true, showLeakArr: true, showCsdArr: true,
+        bullets: [
+          '<strong>M2 關不斷（主因）：</strong>Source 導線鎖死在 -15 V，使未掃描列 TFT 的 V_GS 從 -20 V 縮水成 -5 V，非晶矽 TFT 關態電阻 R_off 下降，產生持續拉白漏電流 I_leak。',
+          '<strong>C_sd 持續負耦合：</strong>因為 EOPT=0x07 在拍與拍之間也不歸零，寄生電容 C_sd 兩端長期存在 -15 V 直流偏壓，把未掃描黑塊的像素電極 V_px2 往下拉。',
+          '<strong>VCOM 穩壓器吃緊：</strong>98% 白像素同時對共用上電極灌入負電壓（規格書 IVCOM 上限僅 100 µA），連帶影響同在掃描帶內的黑線與接在 VCOM 上的外框。'
+        ]
+      },
+      new_idle: {
+        badge: '安全：空白 Source 線 0V 硬關斷，零串擾', color: C.ok, vsSym: '0V',
+        eoptLbl: 'EOPT=0x07', eoptSub: '安全鎖定 0V',
+        z1Role: '一般拍 L3 = 0V（98% 導線靜止在 0V）',
+        vcomTxt: 'V_COM = -1.40 V（OTP 0x38，極輕負載零漂移）',
+        vsTxt: '全螢幕共用 Source Bus：V_S = 0.0 V（96.5% 時間靜止）',
+        vpx1Txt: 'V_px1 = 0.0 V', z1CellV: '掃描帶白底僅見 +1.4V 微偏（由 1/20 拍抵消）',
+        roffTxt: 'R_off ≈ 10¹² Ω', vpx2Txt: 'V_px2 鎖定不動（ΔV ≈ 0）',
+        vgsTxt: 'V_GS = -20V - 0V = -20 V（徹底硬關斷！）',
+        z2Impact: 'I_leak ≈ 0、ΔV_px2 = 0 → 未掃描黑塊與外框完全不受影響',
+        vbdStatus: 'VCOM 穩定無擾動',
+        showVcomArr: false, showActArr: false, showLeakArr: false, showCsdArr: false,
+        bullets: [
+          '<strong>未掃描列（非筆跡區）：</strong>V_S = 0 V → V_GS = -20 V，M2 處於最深的硬關斷區，I_leak ≈ 0 且 ΔV_S = 0（無 C_sd 耦合），<strong>對非筆跡區域影響趨近於零</strong>。',
+          '<strong>掃描帶內的白像素（L3）：</strong>M1 導通時電極接 0 V，跨壓為 0 - (-1.40) = +1.40 V（極微弱偏黑傾向），但在 175 Hz 下連續 19 拍僅 ~140 ms，遠不及變灰就被第 20 拍對稱補電消除。',
+          '<strong>VCOM 與外框：</strong>98% 導線不動，VCOM 穩壓器幾乎零電流負載，穩如泰山。'
+        ]
+      },
+      new_draw: {
+        badge: '安全：畫黑線 Vgs=-35V 更緊閉，僅微弱瞬態耦合', color: C.pri, vsSym: '+15V',
+        eoptLbl: '單一筆跡線', eoptSub: '僅佔 1~3% 導線',
+        z1Role: '正在畫黑的 2px 筆跡 L2（驅動 +15V）',
+        vcomTxt: 'V_COM = -1.40 V（僅少數 2~4 條線驅動，C8 輕鬆吸收）',
+        vsTxt: '僅「正在畫黑的那幾條」Source 線為 +15 V（其餘 98% 仍為 0 V）',
+        vpx1Txt: 'V_px1 = +15.0 V', z1CellV: '筆跡壓差 = +16.4 V（快速拉黑）',
+        roffTxt: 'R_off 超高 (更緊閉)', vpx2Txt: '瞬態 ΔV < 0.2V（結束歸 0）',
+        vgsTxt: 'V_GS = -20V - (+15V) = -35 V（比 0V 更死鎖！）',
+        z2Impact: '只剩極微小 C_sd 交流分壓（< 0.2V，遠低於電泳門檻）',
+        vbdStatus: 'C8 吸收微浪湧，無感',
+        showVcomArr: false, showActArr: true, showLeakArr: false, showCsdArr: true,
+        bullets: [
+          '<strong>為什麼畫黑幾乎完全不干擾同列其他像素？</strong>當筆跡線打 +15 V 時，未掃描列 M2 的 V_GS 變成 <strong>-35 V</strong>（比 0 V 關得更死！），直流漏電流為零。',
+          '<strong>唯一殘留物理路徑是 C_sd 電容分壓：</strong>ΔV_px2 = 15V × C_sd/(C_sd+C_s2+C_epd2) 通常僅約 0.1~0.3 V，且畫完 40 拍（~0.28 秒）後電壓歸零、分壓自動消退，<strong>遠低於墨水粒子移動門檻</strong>。',
+          '<strong>如果是 KEY2 局部擦除（打 -15 V）：</strong>僅限「正在擦除的那 2~4 條線」短暫呈 V_GS = -5 V，影響極微且不會同時拉偏全螢幕 VCOM。'
+        ]
+      },
+      new_bal: {
+        badge: '受控：每 160ms 僅 5.7ms 對稱維護，Phase B 必歸 0V', color: C.warn, vsSym: '±15→0',
+        eoptLbl: '2-Phase 維護', eoptSub: 'Phase B 強制歸 0V',
+        z1Role: 'Phase A (5.7ms): L0=+15V / L3=-15V → Phase B (5.7ms): 全 0V',
+        vcomTxt: 'V_COM = -1.40 V（僅 3.5% 占空比短脈衝，C8 穩壓緩衝）',
+        vsTxt: 'Phase A 短打 5.7ms 後，Phase B 立刻把全部 128 線拉回 0.0 V！',
+        vpx1Txt: '±15V (5.7ms) → 0V', z1CellV: '掃描帶內黑字補黑 + 白底補白，雙向歸零',
+        roffTxt: '僅 5.7ms 微降→復原', vpx2Txt: '累積洩漏壓降 < 舊版 1/25',
+        vgsTxt: 'V_GS 僅短暫 5.7ms 降至 -5V，隨即恢復 -20V',
+        z2Impact: '非掃描區占空比由 100% 降至 3.5%，遠低於變淡閾值',
+        vbdStatus: '僅 3.5% 瞬態，無可見變化',
+        showVcomArr: false, showActArr: true, showLeakArr: false, showCsdArr: true,
+        bullets: [
+          '<strong>為何還需要這 1/20 拍？</strong>用來替「掃描帶內」承受了 19 拍 +1.4 V 靜止偏壓的白底補回純白，同時替掃描帶內沒變化的黑塊（工具列黑線、既有筆跡）補黑防淡。',
+          '<strong>為何不會像舊版一樣讓外框變淡？</strong>(1) 占空比從 100% 驟降為 <strong>~3.5%</strong>（5.7 ms / 160 ms）；(2) <strong>Phase B 強制切回 0 V</strong> 後才讓 EOPT=0x07 鎖住，拍間永遠鎖在 0 V 而非 -15 V。',
+          '<strong>若想要極致零干擾外框：</strong>可把 <code>PIPE_BALANCE_INTERVAL</code> 調大（例如 40 或 0=只在停筆放電那 1 拍補電）。'
+        ]
+      }
+    };
+
+    function setState(key) {
+      const s = STATES[key];
+      ['old', 'new_idle', 'new_draw', 'new_bal'].forEach((k) => {
+        const btn = document.getElementById('tab-' + k.replace('_', '-'));
+        const active = k === key;
+        btn.style.background = active ? STATES[k].color : 'var(--card, #ffffff)';
+        btn.style.color = active ? '#ffffff' : 'var(--foreground, #1e293b)';
+        btn.style.borderColor = active ? STATES[k].color : 'var(--border, #cbd5e1)';
+      });
+
+      const badge = document.getElementById('overall-badge');
+      badge.textContent = s.badge;
+      badge.style.color = s.color;
+      badge.style.borderColor = s.color;
+
+      document.getElementById('vs-circle').setAttribute('stroke', s.color);
+      const vsSym = document.getElementById('vs-sym');
+      vsSym.textContent = s.vsSym;
+      vsSym.setAttribute('fill', s.color);
+
+      document.getElementById('eopt-lbl').textContent = s.eoptLbl;
+      const eoptSub = document.getElementById('eopt-sub');
+      eoptSub.textContent = s.eoptSub;
+      eoptSub.setAttribute('fill', s.color);
+
+      document.getElementById('src-bus').setAttribute('stroke', s.color);
+      document.getElementById('vcom-bus').setAttribute('stroke', key === 'old' ? C.err : C.pri);
+
+      document.getElementById('z1-role').textContent = s.z1Role;
+      const vcomEl = document.getElementById('node-vcom-txt');
+      vcomEl.textContent = s.vcomTxt;
+      vcomEl.setAttribute('fill', key === 'old' ? C.err : C.pri);
+
+      const vsEl = document.getElementById('node-vs-txt');
+      vsEl.textContent = s.vsTxt;
+      vsEl.setAttribute('fill', s.color);
+
+      const vpx1El = document.getElementById('node-vpx1-txt');
+      vpx1El.textContent = s.vpx1Txt;
+      vpx1El.setAttribute('fill', s.color);
+
+      const z1cv = document.getElementById('z1-cell-v');
+      z1cv.textContent = s.z1CellV;
+      z1cv.setAttribute('fill', s.color);
+
+      const roff = document.getElementById('roff-lbl');
+      roff.textContent = s.roffTxt;
+      roff.setAttribute('fill', key === 'old' ? C.err : C.ok);
+
+      const vpx2 = document.getElementById('node-vpx2-txt');
+      vpx2.textContent = s.vpx2Txt;
+      vpx2.setAttribute('fill', key === 'old' ? C.err : s.color);
+
+      document.getElementById('z2-box').setAttribute('stroke', s.color);
+      const z2vgs = document.getElementById('z2-vgs');
+      z2vgs.textContent = s.vgsTxt;
+      z2vgs.setAttribute('fill', s.color);
+      document.getElementById('z2-impact').textContent = s.z2Impact;
+      document.getElementById('vbd-status').textContent = s.vbdStatus;
+
+      document.getElementById('i-vcom-arr').style.display = s.showVcomArr ? 'inline' : 'none';
+      document.getElementById('i-active-arr').style.display = s.showActArr ? 'inline' : 'none';
+      document.getElementById('i-active-arr').setAttribute('stroke', key === 'old' ? C.err : C.pri);
+      document.getElementById('i-active-arr').setAttribute('marker-end', key === 'old' ? 'url(#m-err)' : 'url(#m-pri)');
+      document.getElementById('i-leak-arr').style.display = s.showLeakArr ? 'inline' : 'none';
+      document.getElementById('i-csd-arr').style.display = s.showCsdArr ? 'inline' : 'none';
+
+      document.getElementById('analysis-list').innerHTML = s.bullets.map(b => `<li>${b}</li>`).join('');
+    }
+
+    setState('old');
+  </script>
+</body>
+</html>

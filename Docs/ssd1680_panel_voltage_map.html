@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2.9 吋 SSD1680 電子紙面板電壓線路實體分布圖</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: "Segoe UI", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      background: var(--background, #f4f6fa);
+      color: var(--foreground, #1e293b);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    body.dark {
+      --background: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --border: #475569;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #3b82f6;
+      --error: #f87171;
+      --success: #4ade80;
+      --warning: #fbbf24;
+      --chart-2: #22d3ee;
+      --chart-3: #a78bfa;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+      gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border, #cbd5e1);
+    }
+    .topbar h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .topbar p  { margin: 4px 0 0; font-size: 12.5px; color: var(--muted-foreground, #64748b); }
+    .top-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .chip {
+      font-family: ui-monospace, Consolas, monospace; font-size: 12px; font-weight: 600;
+      padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border, #cbd5e1);
+      background: var(--card, #ffffff); color: var(--muted-foreground, #475569);
+    }
+    .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
+    .filters span { font-weight: 700; color: var(--muted-foreground, #475569); }
+    button {
+      padding: 6px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+      border: 1.5px solid var(--border, #cbd5e1); background: var(--card, #ffffff);
+      color: var(--foreground, #1e293b); cursor: pointer; transition: all 0.15s ease;
+    }
+    button:hover { opacity: 0.9; }
+    .banner {
+      background: var(--card, #ffffff); border: 1px solid var(--border, #cbd5e1);
+      border-left: 4px solid var(--primary, #2563eb); border-radius: 8px;
+      padding: 10px 14px; font-size: 13px;
+    }
+    .card {
+      background: var(--card, #ffffff); border: 1px solid var(--border, #cbd5e1);
+      border-radius: 12px; padding: 14px; overflow-x: auto;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+    }
+    .card-head {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; margin-bottom: 10px;
+    }
+    .card-head h2 { margin: 0; font-size: 14.5px; font-weight: 700; }
+    .card-head span { font-size: 12px; color: var(--muted-foreground, #64748b); }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 700px; }
+    th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--card-border, #e2e8f0); }
+    th { color: var(--muted-foreground, #64748b); font-weight: 700; background: var(--background, #f8fafc); }
+    .td-mono { font-family: ui-monospace, Consolas, monospace; font-weight: 700; }
+    .td-muted { color: var(--muted-foreground, #475569); }
+
+    .lbl  { font-size: 12px; font-weight: 700; fill: var(--foreground, #1e293b); }
+    .sub  { font-size: 12px; fill: var(--muted-foreground, #64748b); }
+    .mono { font-size: 12px; font-family: ui-monospace, Consolas, monospace; font-weight: 700; }
+    .layer-fade { transition: opacity 0.2s ease; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>2.9 吋電子紙面板（SSD1680）各種電壓線路實體分布圖</h1>
+        <p>對應我們橫向手寫畫面（296×128）：呈現 Gate 垂直掃描線、Source 水平貫穿線、VCOM 整面透明導電膜、VBD 四周外框環與 COG／FPC 供電走線</p>
+      </div>
+      <div class="top-right">
+        <span class="chip">296 Gates (X) × 128 Sources (Y)</span>
+        <button onclick="document.body.classList.toggle('dark')">切換深 / 淺色</button>
+      </div>
+    </div>
+
+    <div class="filters">
+      <span>圖層聚焦：</span>
+      <button id="f-all"    onclick="setLayer('all')">全部疊加</button>
+      <button id="f-gate"   onclick="setLayer('gate')">① Gate 線 (+20V / -20V)</button>
+      <button id="f-source" onclick="setLayer('source')">② Source 線 (+15V / 0V / -15V)</button>
+      <button id="f-vcom"   onclick="setLayer('vcom')">③ VCOM 整面電極 (-1.40V)</button>
+      <button id="f-vbd"    onclick="setLayer('vbd')">④ VBD 外框環 (0x3C)</button>
+      <button id="f-pwr"    onclick="setLayer('pwr')">⑤ FPC 升壓與 COG 供電</button>
+    </div>
+
+    <div id="layer-info" class="banner"></div>
+
+    <!-- VIEW 1: 2D Top-Down Map -->
+    <div class="card">
+      <div class="card-head">
+        <h2>一、面板 2D 俯視佈線圖（橫向手寫視角：X = 0..295 為 Gate，Y = 0..127 為 Source）</h2>
+        <span>實線：金屬 / ITO 走線 ｜ 虛線：玻璃頂層透明膜</span>
+      </div>
+      <svg viewBox="0 0 960 445" style="width:100%;min-width:840px;height:auto;display:block;" role="img" aria-label="2.9吋電子紙面板2D電壓線路分布圖">
+        <defs>
+          <pattern id="vcom-hatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="12" stroke="var(--primary, #2563eb)" stroke-width="1" opacity="0.22" />
+          </pattern>
+        </defs>
+
+        <rect x="16" y="24" width="772" height="398" rx="12" fill="var(--background, #f8fafc)" stroke="var(--border, #94a3b8)" stroke-width="2" />
+        <text x="30" y="45" class="sub">TFT 玻璃基板外框（含上下 Gate 扇出走線區與右側 COG 晶片區）</text>
+
+        <!-- LAYER 4: VBD OUTER BORDER RING -->
+        <g id="lyr-vbd" class="layer-fade">
+          <rect x="52" y="76" width="584" height="292" rx="6" fill="none" stroke="var(--warning, #d97706)" stroke-width="10" opacity="0.35" />
+          <rect x="52" y="76" width="584" height="292" rx="6" fill="none" stroke="var(--warning, #d97706)" stroke-width="1.8" stroke-dasharray="6 4" />
+          <polyline points="636,348 688,348 688,284" fill="none" stroke="var(--warning, #d97706)" stroke-width="2.4" />
+          <rect x="56" y="348" width="222" height="22" rx="4" fill="var(--card, #ffffff)" stroke="var(--warning, #d97706)" stroke-width="1.2" />
+          <text x="167" y="363" text-anchor="middle" class="mono" fill="var(--warning, #d97706)">VBD 外框電極環 (0x3C=0x80 接 VCOM)</text>
+        </g>
+
+        <!-- Active Display Area -->
+        <rect x="66" y="90" width="556" height="264" rx="3" fill="var(--card, #ffffff)" stroke="var(--border, #94a3b8)" stroke-width="1.5" />
+
+        <!-- LAYER 3: VCOM TOP ITO PLANE -->
+        <g id="lyr-vcom" class="layer-fade">
+          <rect x="66" y="90" width="556" height="264" fill="url(#vcom-hatch)" stroke="var(--primary, #2563eb)" stroke-width="2" stroke-dasharray="8 4" />
+          <circle cx="76"  cy="100" r="6" fill="var(--primary, #2563eb)" opacity="0.85" />
+          <circle cx="612" cy="100" r="6" fill="var(--primary, #2563eb)" opacity="0.85" />
+          <circle cx="76"  cy="344" r="6" fill="var(--primary, #2563eb)" opacity="0.85" />
+          <circle cx="612" cy="344" r="6" fill="var(--primary, #2563eb)" opacity="0.85" />
+          <polyline points="618,100 660,100 660,152 688,152" fill="none" stroke="var(--primary, #2563eb)" stroke-width="2.4" stroke-dasharray="5 3" />
+          <rect x="400" y="96" width="204" height="40" rx="6" fill="var(--card, #ffffff)" stroke="var(--primary, #2563eb)" stroke-width="1.4" />
+          <text x="502" y="113" text-anchor="middle" class="mono" fill="var(--primary, #2563eb)">VCOM 頂層整面 ITO 膜</text>
+          <text x="502" y="130" text-anchor="middle" class="sub">-1.40V (OTP 0x38) ‧ 四角銀膠導通</text>
+        </g>
+
+        <!-- LAYER 1: GATE LINES G0..G295 -->
+        <g id="lyr-gate" class="layer-fade">
+          <path d="M 688 134 L 688 60 L 82 60" fill="none" stroke="var(--chart-2, #0891b2)" stroke-width="2.5" />
+          <text x="366" y="54" text-anchor="middle" class="mono" fill="var(--chart-2, #0891b2)">上邊框 Gate 扇出匯流排（偶數列 G0, G2, ..., G294；SM=0 交錯佈線）</text>
+          <path d="M 688 308 L 688 394 L 82 394" fill="none" stroke="var(--chart-2, #0891b2)" stroke-width="2.5" />
+          <text x="366" y="411" text-anchor="middle" class="mono" fill="var(--chart-2, #0891b2)">下邊框 Gate 扇出匯流排（奇數列 G1, G3, ..., G295；非掃描區全程 VGL = -20 V）</text>
+
+          <rect x="266" y="90" width="96" height="264" fill="var(--chart-2, #0891b2)" opacity="0.14" stroke="var(--chart-2, #0891b2)" stroke-width="1.6" />
+          <rect x="268" y="324" width="92" height="26" rx="4" fill="var(--card, #ffffff)" stroke="var(--chart-2, #0891b2)" stroke-width="1.2" />
+          <text x="314" y="341" text-anchor="middle" class="mono" fill="var(--chart-2, #0891b2)">Active MUX</text>
+
+          <g stroke="var(--chart-2, #0891b2)" stroke-width="1.4" opacity="0.45">
+            <line x1="94"  y1="60" x2="94"  y2="354" />
+            <line x1="128" y1="90" x2="128" y2="394" />
+            <line x1="162" y1="60" x2="162" y2="354" />
+            <line x1="196" y1="90" x2="196" y2="394" />
+            <line x1="230" y1="60" x2="230" y2="354" />
+          </g>
+          <g stroke="var(--chart-2, #0891b2)" stroke-width="2.2">
+            <line x1="280" y1="60" x2="280" y2="354" />
+            <line x1="298" y1="90" x2="298" y2="394" />
+            <line x1="316" y1="60" x2="316" y2="354" stroke="var(--error, #dc2626)" stroke-width="3" />
+            <line x1="334" y1="90" x2="334" y2="394" />
+            <line x1="350" y1="60" x2="350" y2="354" />
+          </g>
+          <g stroke="var(--chart-2, #0891b2)" stroke-width="1.4" opacity="0.45">
+            <line x1="396" y1="90" x2="396" y2="394" />
+            <line x1="436" y1="60" x2="436" y2="354" />
+            <line x1="476" y1="90" x2="476" y2="394" />
+            <line x1="516" y1="60" x2="516" y2="354" />
+            <line x1="556" y1="90" x2="556" y2="394" />
+            <line x1="596" y1="60" x2="596" y2="354" />
+          </g>
+
+          <rect x="84" y="100" width="132" height="24" rx="4" fill="var(--card, #ffffff)" stroke="var(--border, #94a3b8)" />
+          <text x="150" y="116" text-anchor="middle" class="mono" fill="var(--muted-foreground, #64748b)">G0..111: -20V 關</text>
+          <rect x="258" y="96" width="118" height="24" rx="4" fill="var(--card, #ffffff)" stroke="var(--error, #dc2626)" />
+          <text x="317" y="112" text-anchor="middle" class="mono" fill="var(--error, #dc2626)">掃描列: +20V 開</text>
+        </g>
+
+        <!-- LAYER 2: SOURCE LINES S0..S127 -->
+        <g id="lyr-source" class="layer-fade">
+          <rect x="66" y="128" width="556" height="22" fill="var(--foreground, #1e293b)" opacity="0.06" />
+          <line x1="66" y1="140" x2="688" y2="140" stroke="var(--success, #16a34a)" stroke-width="1.6" />
+          <line x1="66" y1="168" x2="688" y2="168" stroke="var(--success, #16a34a)" stroke-width="1.6" />
+          <line x1="66" y1="196" x2="688" y2="196" stroke="var(--success, #16a34a)" stroke-width="1.6" />
+          <line x1="66" y1="224" x2="688" y2="224" stroke="var(--error, #dc2626)" stroke-width="3" />
+          <line x1="66" y1="252" x2="688" y2="252" stroke="var(--chart-3, #7c3aed)" stroke-width="2.6" stroke-dasharray="7 4" />
+          <line x1="66" y1="280" x2="688" y2="280" stroke="var(--success, #16a34a)" stroke-width="1.6" />
+          <line x1="66" y1="308" x2="688" y2="308" stroke="var(--success, #16a34a)" stroke-width="1.6" />
+
+          <circle cx="316" cy="224" r="6" fill="var(--error, #dc2626)" stroke="var(--card, #ffffff)" stroke-width="2" />
+          <circle cx="128" cy="224" r="5" fill="var(--card, #ffffff)" stroke="var(--foreground, #1e293b)" stroke-width="2" />
+
+          <rect x="76" y="154" width="160" height="22" rx="4" fill="var(--card, #ffffff)" stroke="var(--success, #16a34a)" />
+          <text x="156" y="169" text-anchor="middle" class="mono" fill="var(--success, #16a34a)">空白 Source 線：0 V</text>
+
+          <rect x="378" y="210" width="234" height="24" rx="4" fill="var(--card, #ffffff)" stroke="var(--error, #dc2626)" />
+          <text x="495" y="226" text-anchor="middle" class="mono" fill="var(--error, #dc2626)">畫黑筆跡 Source 線：+15 V (VSH1)</text>
+
+          <rect x="378" y="242" width="234" height="24" rx="4" fill="var(--card, #ffffff)" stroke="var(--chart-3, #7c3aed)" />
+          <text x="495" y="258" text-anchor="middle" class="mono" fill="var(--chart-3, #7c3aed)">KEY2 擦除 Source 線：-15 V (VSL)</text>
+
+          <rect x="76" y="268" width="184" height="36" rx="5" fill="var(--card, #ffffff)" stroke="var(--border, #94a3b8)" />
+          <text x="168" y="283" text-anchor="middle" class="lbl">關鍵幾何事實：</text>
+          <text x="168" y="299" text-anchor="middle" class="sub">Source 水平貫穿整面 296px！</text>
+        </g>
+
+        <!-- LAYER 5: COG DIE & 24-PIN FPC -->
+        <g id="lyr-pwr" class="layer-fade">
+          <rect x="688" y="128" width="84" height="190" rx="6" fill="var(--card, #ffffff)" stroke="var(--primary, #2563eb)" stroke-width="2.2" />
+          <text x="730" y="182" text-anchor="middle" class="mono" fill="var(--primary, #2563eb)">SSD1680</text>
+          <text x="730" y="200" text-anchor="middle" class="lbl">COG 驅動 IC</text>
+          <text x="730" y="218" text-anchor="middle" class="sub">內建 2×RAM</text>
+          <text x="730" y="235" text-anchor="middle" class="sub">175Hz OSC</text>
+          <text x="730" y="252" text-anchor="middle" class="sub">溫度感測</text>
+          <text x="730" y="269" text-anchor="middle" class="sub">OTP VCOM</text>
+
+          <rect x="772" y="180" width="44" height="86" fill="var(--warning, #d97706)" opacity="0.22" stroke="var(--warning, #d97706)" stroke-width="1.5" />
+          <text x="794" y="219" text-anchor="middle" class="mono" fill="var(--warning, #d97706)">24P</text>
+          <text x="794" y="236" text-anchor="middle" class="mono" fill="var(--warning, #d97706)">FPC</text>
+
+          <rect x="816" y="88" width="134" height="270" rx="8" fill="var(--background, #f8fafc)" stroke="var(--border, #94a3b8)" stroke-width="1.8" />
+          <text x="883" y="109" text-anchor="middle" class="lbl">外部升壓與穩壓電容</text>
+          <text x="883" y="126" text-anchor="middle" class="sub">(Waveshare 底板 PCB)</text>
+
+          <rect x="826" y="138" width="114" height="24" rx="4" fill="var(--card, #ffffff)" stroke="var(--border, #94a3b8)" />
+          <text x="883" y="154" text-anchor="middle" class="mono" fill="var(--foreground, #1e293b)">VCI = 3.3 V (入)</text>
+
+          <rect x="826" y="168" width="114" height="24" rx="4" fill="var(--card, #ffffff)" stroke="var(--chart-2, #0891b2)" />
+          <text x="883" y="184" text-anchor="middle" class="mono" fill="var(--chart-2, #0891b2)">VGH = +20V (C3)</text>
+
+          <rect x="826" y="198" width="114" height="24" rx="4" fill="var(--card, #ffffff)" stroke="var(--chart-2, #0891b2)" />
+          <text x="883" y="214" text-anchor="middle" class="mono" fill="var(--chart-2, #0891b2)">VGL = -20V (C4)</text>
+
+          <rect x="826" y="228" width="114" height="24" rx="4" fill="var(--card, #ffffff)" stroke="var(--error, #dc2626)" />
+          <text x="883" y="244" text-anchor="middle" class="mono" fill="var(--error, #dc2626)">VSH1=+15V (C5)</text>
+
+          <rect x="826" y="258" width="114" height="24" rx="4" fill="var(--card, #ffffff)" stroke="var(--chart-3, #7c3aed)" />
+          <text x="883" y="274" text-anchor="middle" class="mono" fill="var(--chart-3, #7c3aed)">VSL = -15V (C7)</text>
+
+          <rect x="826" y="288" width="114" height="24" rx="4" fill="var(--card, #ffffff)" stroke="var(--primary, #2563eb)" />
+          <text x="883" y="304" text-anchor="middle" class="mono" fill="var(--primary, #2563eb)">VCOM=-1.4V (C8)</text>
+
+          <text x="883" y="334" text-anchor="middle" class="sub">L1=47µH / Q1 NMOS</text>
+          <text x="883" y="349" text-anchor="middle" class="sub">GDR / RESE 升壓迴路</text>
+        </g>
+      </svg>
+    </div>
+
+    <!-- VIEW 2: Z-Axis Cross-Section -->
+    <div class="card">
+      <div class="card-head">
+        <h2>二、面板 Z 軸縱切面堆疊圖（各電壓層的實體上下位置與寄生電容形成處）</h2>
+      </div>
+      <svg viewBox="0 0 960 278" style="width:100%;min-width:800px;height:auto;display:block;" role="img" aria-label="電子紙面板Z軸縱切面堆疊圖">
+        <rect x="40" y="16" width="660" height="26" rx="4" fill="var(--background, #f8fafc)" stroke="var(--border, #94a3b8)" />
+        <text x="370" y="33" text-anchor="middle" class="sub">前保護膜 / 觸控玻璃層（ICNT86 電容觸控感測層在其上方）</text>
+
+        <rect x="40" y="44" width="660" height="26" rx="3" fill="var(--primary, #2563eb)" opacity="0.18" stroke="var(--primary, #2563eb)" stroke-width="1.8" />
+        <text x="370" y="61" text-anchor="middle" class="mono" fill="var(--primary, #2563eb)">頂層共用透明電極 VCOM = -1.40 V（整片連通，透過四角銀膠點往下接 COG）</text>
+
+        <rect x="40" y="72" width="660" height="58" rx="3" fill="var(--background, #f8fafc)" stroke="var(--border, #94a3b8)" />
+        <rect x="52" y="80" width="110" height="42" rx="14" fill="var(--warning, #d97706)" opacity="0.16" stroke="var(--warning, #d97706)" />
+        <text x="107" y="105" text-anchor="middle" class="mono" fill="var(--warning, #d97706)">外框 VBD 區</text>
+
+        <rect x="190" y="80" width="210" height="42" rx="18" fill="var(--card, #ffffff)" stroke="var(--border, #94a3b8)" />
+        <circle cx="226" cy="92"  r="5" fill="var(--foreground, #1e293b)" />
+        <circle cx="248" cy="92"  r="5" fill="var(--foreground, #1e293b)" />
+        <circle cx="270" cy="92"  r="5" fill="var(--foreground, #1e293b)" />
+        <circle cx="226" cy="111" r="4.5" fill="var(--background, #f8fafc)" stroke="var(--muted-foreground, #64748b)" />
+        <circle cx="248" cy="111" r="4.5" fill="var(--background, #f8fafc)" stroke="var(--muted-foreground, #64748b)" />
+        <circle cx="270" cy="111" r="4.5" fill="var(--background, #f8fafc)" stroke="var(--muted-foreground, #64748b)" />
+        <text x="340" y="105" text-anchor="middle" class="lbl">電泳微膠囊層</text>
+
+        <rect x="430" y="80" width="250" height="42" rx="18" fill="var(--card, #ffffff)" stroke="var(--border, #94a3b8)" />
+        <text x="555" y="105" text-anchor="middle" class="sub">每個像素各自對應獨立底層像素電極 V_px</text>
+
+        <rect x="52"  y="134" width="110" height="22" rx="3" fill="var(--warning, #d97706)" opacity="0.28" stroke="var(--warning, #d97706)" stroke-width="1.6" />
+        <text x="107" y="149" text-anchor="middle" class="mono" fill="var(--warning, #d97706)">VBD 電極環</text>
+
+        <rect x="190" y="134" width="210" height="22" rx="3" fill="var(--error, #dc2626)" opacity="0.18" stroke="var(--error, #dc2626)" stroke-width="1.6" />
+        <text x="295" y="149" text-anchor="middle" class="mono" fill="var(--error, #dc2626)">像素電極 V_px1 (接 TFT1)</text>
+
+        <rect x="430" y="134" width="250" height="22" rx="3" fill="var(--success, #16a34a)" opacity="0.18" stroke="var(--success, #16a34a)" stroke-width="1.6" />
+        <text x="555" y="149" text-anchor="middle" class="mono" fill="var(--success, #16a34a)">像素電極 V_px2 (未選取黑塊)</text>
+
+        <rect x="40" y="160" width="660" height="32" rx="3" fill="var(--background, #f8fafc)" stroke="var(--border, #94a3b8)" stroke-dasharray="4 3" />
+        <rect x="180" y="167" width="506" height="18" rx="3" fill="var(--error, #dc2626)" opacity="0.15" stroke="var(--error, #dc2626)" stroke-width="1.5" />
+        <text x="433" y="180" text-anchor="middle" class="mono" fill="var(--error, #dc2626)">Source 金屬導線層（S0..S127：+15V / 0V / -15V 水平貫穿所有像素下方）</text>
+
+        <line x1="555" y1="156" x2="555" y2="167" stroke="var(--warning, #d97706)" stroke-width="3" />
+        <line x1="564" y1="156" x2="564" y2="167" stroke="var(--warning, #d97706)" stroke-width="3" />
+
+        <rect x="40" y="196" width="660" height="34" rx="3" fill="var(--chart-2, #0891b2)" opacity="0.14" stroke="var(--chart-2, #0891b2)" stroke-width="1.5" />
+        <text x="370" y="217" text-anchor="middle" class="mono" fill="var(--chart-2, #0891b2)">Gate 金屬層（G0..G295：+20V / -20V 垂直走向）＋ 儲存電容共地線 Cs_com（接 VCOM）</text>
+
+        <rect x="40" y="234" width="660" height="26" rx="4" fill="var(--background, #f8fafc)" stroke="var(--border, #94a3b8)" />
+        <text x="370" y="251" text-anchor="middle" class="sub">底層 TFT 玻璃基板（Backplane Substrate）</text>
+
+        <g>
+          <text x="718" y="61"  class="mono" fill="var(--primary, #2563eb)">← 頂層單一整片共用</text>
+          <text x="718" y="105" class="lbl">← 壓差 = V_px − V_COM</text>
+          <text x="718" y="149" class="mono" fill="var(--warning, #d97706)">← 電極與 Source 線重疊處</text>
+          <text x="718" y="166" class="mono" fill="var(--warning, #d97706)">   即形成寄生電容 C_sd！</text>
+          <text x="718" y="186" class="mono" fill="var(--error, #dc2626)">← 與 Gate 正交（十字矩陣）</text>
+          <text x="718" y="217" class="mono" fill="var(--chart-2, #0891b2)">← 控制各列 TFT 開關</text>
+        </g>
+      </svg>
+    </div>
+
+    <!-- VIEW 3: Voltage Rails Table -->
+    <div class="card">
+      <div class="card-head">
+        <h2>三、SSD1680 全電壓軌規格與實測對照表（依據 SSD1680.pdf Rev 0.14）</h2>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>電壓軌</th>
+            <th>目前設定值</th>
+            <th>控制暫存器</th>
+            <th>外部電容 / 上限</th>
+            <th>實體分布與功能</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="td-mono">VCI / VDDIO</td>
+            <td class="td-mono">3.3 V</td>
+            <td class="td-mono">外部電源</td>
+            <td>C0=1µF (2.2~3.7V)</td>
+            <td class="td-muted">Pico 3V3 供電進入 FPC，驅動邏輯與外部升壓電感 L1 (47µH)</td>
+          </tr>
+          <tr>
+            <td class="td-mono" style="color:var(--chart-2,#0891b2)">VGH / VGL</td>
+            <td class="td-mono">+20 V / -20 V</td>
+            <td class="td-mono">0x03 (0x17)</td>
+            <td>C3 / C4 = 1µF (25V)</td>
+            <td class="td-muted">經上下邊框扇出至 296 條<strong>垂直 Gate 線</strong>；+20V 開啟掃描列、-20V 鎖死未掃描列</td>
+          </tr>
+          <tr>
+            <td class="td-mono" style="color:var(--error,#dc2626)">VSH1</td>
+            <td class="td-mono">+15.0 V</td>
+            <td class="td-mono">0x04[A] (0x41)</td>
+            <td>C5=1µF / ≤800µA</td>
+            <td class="td-muted">由 COG 送往 128 條<strong>水平 Source 線</strong>；拉黑極性（推黑粒子往頂端顯示面）</td>
+          </tr>
+          <tr>
+            <td class="td-mono">VSH2</td>
+            <td class="td-mono">+5.0 V (POR)</td>
+            <td class="td-mono">0x04[B] (0xA8)</td>
+            <td>C6=1µF / ≤800µA</td>
+            <td class="td-muted">水平 Source 線的第 4 階中壓（LUT 碼 11，保留供日後灰階漸淡）</td>
+          </tr>
+          <tr>
+            <td class="td-mono" style="color:var(--chart-3,#7c3aed)">VSL</td>
+            <td class="td-mono">-15.0 V</td>
+            <td class="td-mono">0x04[C] (0x32)</td>
+            <td>C7=1µF / ≤800µA</td>
+            <td class="td-muted">由 COG 送往 128 條<strong>水平 Source 線</strong>；拉白極性（推白粒子往頂端顯示面）</td>
+          </tr>
+          <tr>
+            <td class="td-mono" style="color:var(--primary,#2563eb)">VCOM</td>
+            <td class="td-mono">-1.40 V (OTP)</td>
+            <td class="td-mono">0x2C (0x38)</td>
+            <td>C8=1µF / <strong>≤100µA</strong></td>
+            <td class="td-muted">經四角銀膠點接往<strong>整片頂層透明 ITO 電極</strong>與 Cs_com，全螢幕 37,888 像素共用</td>
+          </tr>
+          <tr>
+            <td class="td-mono" style="color:var(--warning,#d97706)">VBD</td>
+            <td class="td-mono">跟隨 VCOM</td>
+            <td class="td-mono">0x3C (0x80)</td>
+            <td>獨立 Border 腳</td>
+            <td class="td-muted">包圍主動畫面四周的獨立外框電極環；設 0x80 接 VCOM 使邊框保持 0V 壓差不閃</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const INFO = {
+      all: '<strong>全部疊加檢視：</strong>面板是標準「垂直 Gate × 水平 Source」正交矩陣，上方覆蓋整片共用 VCOM 透明電極，外圍包一圈 VBD 邊框電極。點選上方任一按鈕可單獨突顯該電壓層。',
+      gate: '<strong>① Gate 線（G0..G295，垂直分布）：</strong>因 SSD1680 設 SM=0，偶數列由上邊框扇出、奇數列由下邊框扇出。我們啟用局部掃描（0x01+0x0F）時，只有筆跡所在垂直帶的 Gate 輪流打 +20 V，其餘左右兩側全部鎖死在 -20 V。',
+      source: '<strong>② Source 線（S0..S127，水平貫穿整面 296 px）：</strong>由右側 COG 晶片往左直線貫穿整個畫面！這就是為何舊版把 98% 白底線鎖在 -15 V 時，會連同左右未掃描區一起受串擾；新版讓空白線待機在 0 V 即從根源隔離。',
+      vcom: '<strong>③ VCOM 頂層透明導電膜（-1.40 V，OTP 0x38）：</strong>覆蓋在微膠囊最上層的單一整片 ITO 玻璃電極，透過四個角落的銀膠導通點連接回底層玻璃的 COG。最大輸出電流僅 100 µA，仰賴底板 C8 (1 µF) 濾波穩壓。',
+      vbd: '<strong>④ VBD 外框電極環（0x3C）：</strong>獨立圍繞在主動顯示區四邊的電極環，與 296×128 像素無關。我們設 0x3C = 0x80 讓 VBD 直接接 VCOM，使邊框壓差為 0 V、局刷時不會閃爍變黑。',
+      pwr: '<strong>⑤ FPC 24-pin 軟排線與外部升壓網路：</strong>Pico 僅提供 3.3 V (VCI)，由 SSD1680 透過 GDR/RESE 驅動底板外部電感 L1 (47 µH) 與 NMOS Q1 升壓，再經 C3~C8 穩壓電容送回 COG 分配給 Gate、Source 與 VCOM。'
+    };
+    const LAYERS = ['gate', 'source', 'vcom', 'vbd', 'pwr'];
+
+    function setLayer(sel) {
+      document.getElementById('layer-info').innerHTML = INFO[sel];
+      ['all', ...LAYERS].forEach((k) => {
+        const b = document.getElementById('f-' + k);
+        const on = k === sel;
+        b.style.background = on ? 'var(--primary, #2563eb)' : 'var(--card, #ffffff)';
+        b.style.color = on ? '#ffffff' : 'var(--foreground, #1e293b)';
+        b.style.borderColor = on ? 'var(--primary, #2563eb)' : 'var(--border, #cbd5e1)';
+      });
+      LAYERS.forEach((k) => {
+        document.getElementById('lyr-' + k).style.opacity = (sel === 'all' || sel === k) ? '1' : '0.12';
+      });
+    }
+
+    setLayer('all');
+  </script>
+</body>
+</html>
